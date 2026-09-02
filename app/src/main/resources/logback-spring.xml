@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <!--
+      Windows may default file.encoding to GBK, which makes Spring Boot inherit a
+      non-UTF-8 console charset. Set UTF-8 before importing the base configuration.
+    -->
+    <property name="CONSOLE_LOG_CHARSET" value="UTF-8"/>
+    <property name="FILE_LOG_CHARSET" value="UTF-8"/>
+    <include resource="org/springframework/boot/logging/logback/base.xml"/>
+</configuration>

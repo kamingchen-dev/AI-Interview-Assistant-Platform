@@ -1,0 +1,128 @@
+logging:
+  charset:
+    console: UTF-8
+    file: UTF-8
+
+server:
+  port: ${SERVER_PORT:8080}
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+  api-docs:
+    path: /v3/api-docs
+  packages-to-scan: interview.guide.modules
+
+spring:
+  application:
+    name: ai-interview-assistant
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:interview_guide}
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD:password}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 50MB
+      max-request-size: 50MB
+  redis:
+    redisson:
+      config: |
+        singleServerConfig:
+          address: "redis://${REDIS_HOST:localhost}:${REDIS_PORT:6379}"
+          database: 0
+          connectionMinimumIdleSize: 4
+          connectionPoolSize: 16
+  ai:
+    retry:
+      max-attempts: 1
+      on-client-errors: false
+    vectorstore:
+      pgvector:
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 1024
+        initialize-schema: true
+        remove-existing-vector-store-table: false
+
+app:
+  redis-stream:
+    max-retries: ${REDIS_STREAM_MAX_RETRIES:3}
+    batch-size: ${REDIS_STREAM_BATCH_SIZE:10}
+    pending-idle-timeout-ms: ${REDIS_STREAM_PENDING_IDLE_TIMEOUT_MS:300000}
+    pending-claim-batch-size: ${REDIS_STREAM_PENDING_CLAIM_BATCH_SIZE:10}
+    poll-interval-ms: ${REDIS_STREAM_POLL_INTERVAL_MS:1000}
+    max-length: ${REDIS_STREAM_MAX_LENGTH:1000}
+    max-error-characters: ${REDIS_STREAM_MAX_ERROR_CHARACTERS:500}
+  ai:
+    default-provider: dashscope
+    default-embedding-provider: dashscope
+    embedding-dimensions: 1024
+    providers:
+      dashscope:
+        base-url: ${AI_BAILIAN_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+        api-key: ${AI_BAILIAN_API_KEY}
+        model: ${AI_MODEL:qwen3.5-flash}
+        embedding-model: ${AI_EMBEDDING_MODEL:text-embedding-v3}
+        embedding-dimensions: 1024
+        supports-embedding: true
+    advisors:
+      enabled: ${APP_AI_ADVISORS_ENABLED:true}
+      message-chat-memory-enabled: ${APP_AI_ADVISORS_MESSAGE_CHAT_MEMORY_ENABLED:false}
+      message-chat-memory-max-messages: ${APP_AI_ADVISORS_MESSAGE_CHAT_MEMORY_MAX_MESSAGES:20}
+      simple-logger-enabled: ${APP_AI_ADVISORS_SIMPLE_LOGGER_ENABLED:false}
+      safeguard-enabled: ${APP_AI_ADVISORS_SAFEGUARD_ENABLED:true}
+    structured-max-attempts: ${APP_AI_STRUCTURED_MAX_ATTEMPTS:2}
+    structured-include-last-error: ${APP_AI_STRUCTURED_INCLUDE_LAST_ERROR:true}
+    structured-retry-use-repair-prompt: ${APP_AI_STRUCTURED_RETRY_USE_REPAIR_PROMPT:true}
+    structured-retry-append-strict-json-instruction: ${APP_AI_STRUCTURED_RETRY_APPEND_STRICT_JSON_INSTRUCTION:true}
+    structured-error-message-max-length: ${APP_AI_STRUCTURED_ERROR_MESSAGE_MAX_LENGTH:200}
+    structured-metrics-enabled: ${APP_AI_STRUCTURED_METRICS_ENABLED:true}
+    structured-schema-validation-enabled: ${APP_AI_STRUCTURED_SCHEMA_VALIDATION_ENABLED:true}
+    rag:
+      stream-probe-characters: ${APP_AI_RAG_STREAM_PROBE_CHARACTERS:120}
+      max-rewrite-history-characters: ${APP_AI_RAG_MAX_REWRITE_HISTORY_CHARACTERS:200}
+      ingestion:
+        batch-size: ${APP_AI_RAG_INGESTION_BATCH_SIZE:10}
+      rewrite:
+        enabled: ${APP_AI_RAG_REWRITE_ENABLED:true}
+      search:
+        short-query-max-length: ${APP_AI_RAG_SHORT_QUERY_MAX_LENGTH:4}
+        medium-query-max-length: ${APP_AI_RAG_MEDIUM_QUERY_MAX_LENGTH:12}
+        top-k-short: ${APP_AI_RAG_TOP_K_SHORT:5}
+        top-k-medium: ${APP_AI_RAG_TOP_K_MEDIUM:10}
+        top-k-long: ${APP_AI_RAG_TOP_K_LONG:15}
+        min-score-short: ${APP_AI_RAG_MIN_SCORE_SHORT:0.32}
+        min-score-default: ${APP_AI_RAG_MIN_SCORE_DEFAULT:0.28}
+        fallback-candidate-multiplier: ${APP_AI_RAG_FALLBACK_CANDIDATE_MULTIPLIER:3}
+  document-parsing:
+    max-extracted-characters: ${DOCUMENT_MAX_EXTRACTED_CHARACTERS:5242880}
+    sort-pdf-text-by-position: ${DOCUMENT_SORT_PDF_TEXT_BY_POSITION:true}
+  resume:
+    max-file-size-bytes: ${RESUME_MAX_FILE_SIZE_BYTES:10485760}
+    allowed-types:
+      - application/pdf
+      - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+      - text/plain
+  knowledge-base:
+    max-file-size-bytes: ${KNOWLEDGE_BASE_MAX_FILE_SIZE_BYTES:52428800}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}

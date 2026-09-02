@@ -1,0 +1,56 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+  redis:
+    redisson:
+      config: |
+        singleServerConfig:
+          address: "redis://localhost:6379"
+          database: 0
+  ai:
+    retry:
+      max-attempts: 1
+    vectorstore:
+      pgvector:
+        initialize-schema: false
+
+app:
+  ai:
+    default-provider: test
+    default-embedding-provider: test
+    embedding-dimensions: 1024
+    providers:
+      test:
+        base-url: http://localhost:1234/v1
+        api-key: test-key
+        model: test-chat-model
+        embedding-model: test-embedding-model
+        embedding-dimensions: 1024
+        supports-embedding: true
+    advisors:
+      enabled: false
+    rag:
+      rewrite:
+        enabled: false
+      search:
+        short-query-max-length: 4
+        medium-query-max-length: 12
+        top-k-short: 5
+        top-k-medium: 10
+        top-k-long: 15
+        min-score-short: 0.32
+        min-score-default: 0.28
+  resume:
+    allowed-types:
+      - application/pdf
+      - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+      - text/plain
+  cors:
+    allowed-origins: http://localhost:5173
