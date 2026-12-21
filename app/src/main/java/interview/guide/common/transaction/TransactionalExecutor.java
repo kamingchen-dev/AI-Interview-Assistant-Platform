@@ -6,7 +6,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.function.Supplier;
 
-
+/**
+ * Small scope service executors to avoid similar internal calls leading to invalidation of the note of the transaction.
+ */
 @Service
 public class TransactionalExecutor {
 

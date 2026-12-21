@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-
+/**
+ * 限流异常单元测试
+ */
 @DisplayName("限流异常单元测试")
 class RateLimitExceededExceptionTest {
 
@@ -50,6 +52,6 @@ class RateLimitExceededExceptionTest {
     @DisplayName("验证错误码配置")
     void testErrorCode() {
         assertEquals(EXPECTED_CODE, ErrorCode.RATE_LIMIT_EXCEEDED.getCode());
-        assertEquals("请求过于频繁，请稍后再试", ErrorCode.RATE_LIMIT_EXCEEDED.getMessage());
+        assertEquals("Please try again later.", ErrorCode.RATE_LIMIT_EXCEEDED.getMessage());
     }
 }

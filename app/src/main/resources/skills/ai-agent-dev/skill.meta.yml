@@ -1,0 +1,34 @@
+displayName: "AI Agent Development"
+display:
+  icon: A
+  gradient: from-violet-500 to-purple-600
+  iconBg: bg-violet-100 dark:bg-violet-900/30
+  iconColor: text-violet-600 dark:bg-violet-400
+categories:
+  - key: AGENT_BASIS
+    label: "Agent Foundation"
+    priority: CORE
+    ref: ai-agent-dev.md
+  - key: LLM_CALLING
+    label: "LLM Call"
+    priority: CORE
+    ref: ai-agent-dev.md
+  - key: MCP_PROTOCOL
+    label: "MCP Protocol"
+    priority: CORE
+    ref: ai-agent-dev.md
+  - key: RAG
+    label: "RAG Retrieval Enhancement"
+    priority: CORE
+    ref: ai-agent-dev.md
+  - key: CONTEXT_ENGINEERING
+    label: "Contextwork"
+    priority: NORMAL
+    ref: ai-agent-dev.md
+  - key: MULTI_AGENT
+    label: "More Agent Collaboration"
+    priority: NORMAL
+    ref: ai-agent-dev.md
+  - key: PROJECT
+    label: "Project Experience"
+    priority: ALWAYS_ONE

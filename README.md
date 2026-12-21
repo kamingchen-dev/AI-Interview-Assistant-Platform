@@ -1,197 +1,74 @@
 # AI Interview Assistant Platform
 
-> A backend-focused AI application built with Spring Boot, Spring AI, PostgreSQL/pgvector and Redis Streams.
+A local interview practice workspace with resume feedback, text and voice mock interviews, and a searchable library of your study materials.
 
-This project demonstrates production-oriented Java backend patterns through resume analysis and retrieval-augmented generation (RAG). It emphasizes clear service boundaries, configurable AI integration, asynchronous processing, and reliable task-state management.
+![The English mock interview screen with the Java Backend track selected](demo/mock-interview.jpg)
 
-## Overview
+## What you can do
 
-The application accepts resume uploads and extracts clean text from PDF, DOCX, and TXT files. Spring AI sends the extracted content to an OpenAI-compatible model for structured resume analysis. A separate knowledge-base workflow chunks documents, stores embeddings in PostgreSQL with pgvector, and answers questions through semantic retrieval. Redis Streams moves AI analysis and vectorization out of the HTTP request path and provides retryable asynchronous processing.
+- **Mock interviews** — Practise in a predefined track or generate topics from a job description. Review scores, feedback, and answer suggestions, and export the report as a PDF.
+- **Resume analysis** — Upload a PDF, DOCX, DOC, or TXT resume, track its processing status, and review or export feedback.
+- **Knowledge base** — Upload study material, ask questions with streamed answers and source references, or generate practice questions to review and use in a mock interview.
+- **Interview calendar** — Create and update interview appointments and track their status in a calendar.
 
-## Key Features
+## Run locally
 
-### Resume Parsing
+1. Install Docker and Docker Compose v2, then clone the repository.
 
-- Apache Tika parsing for PDF, DOCX, and TXT uploads
-- Reusable text-cleaning pipeline
-- SHA-256 file hashing for upload deduplication
+   ```sh
+   git clone https://github.com/kamingchen-dev/AI-Interview-Assistant-Platform.git
+   cd AI-Interview-Assistant-Platform
+   cp .env.example .env
+   ```
 
-### AI Resume Analysis
+2. Fill in `AI_BAILIAN_API_KEY` with your DashScope key. Set `AI_BAILIAN_BASE_URL`, `AI_MODEL`, and `AI_EMBEDDING_MODEL` to values available in your account region. The embedding model must return **1,024 dimensions**. Generate separate values for `APP_AI_CONFIG_ENCRYPTION_KEY` and `RUSTFS_RPC_SECRET` by running `openssl rand -hex 32` twice.
 
-- Spring AI `ChatClient` with an OpenAI-compatible provider
-- Configurable memory, logging, and safeguard Advisors
-- External StringTemplate prompts and structured JSON output
+3. Start the stack and open [http://localhost:8088](http://localhost:8088). The first build downloads the Gradle and frontend dependencies.
 
-### RAG Knowledge Base
+   ```sh
+   docker compose up -d --build
+   docker compose ps
+   curl -f http://localhost:8080/actuator/health
+   ```
 
-- PostgreSQL with the pgvector extension
-- Token-based document chunking and batched ingestion
-- 1024-dimensional embeddings with an HNSW cosine-distance index
-- Knowledge-base-scoped semantic retrieval
+   `WEB_PORT` and `API_PORT` in `.env` control the browser and API ports. PostgreSQL, Redis, and RustFS are available on the Compose network. Run `docker compose stop` to stop the services and keep the local data.
 
-### Retrieval Optimization
+For a local OpenAI-compatible server, set `AI_BAILIAN_BASE_URL` to the server's `/v1` URL (use `host.docker.internal` for a host service on Docker Desktop), and set the key and model IDs for that server. The server needs chat completions, JSON object responses for job descriptions, streaming, and 1,024-dimensional embeddings. Re-index existing knowledge bases if you switch embedding models.
 
-- Context-aware Query Rewrite with fallback to the original query
-- Dynamic Top-K selection based on query length
-- Configurable similarity-threshold filtering
+Voice interviews need browser microphone permission and a DashScope account with available quotas for **both** real-time speech recognition and synthesis. Set `APP_VOICE_ASR_API_KEY` and `APP_VOICE_TTS_API_KEY` separately in `.env` when using another provider for text. For regional endpoints, set `APP_VOICE_ASR_URL` and `APP_VOICE_TTS_URL`. The browser app is configured for local use on loopback.
 
-### Asynchronous Processing
+## Try it with sample data
 
-- Redis Streams for resume analysis and document vectorization
-- Consumer groups, pending-message reclaim, bounded retries, and explicit task states
+1. In **Resume Review**, upload [alex-morgan-resume.txt](demo/alex-morgan-resume.txt). Open the completed analysis and download its PDF.
+2. In **Mock Interview**, choose **Java Backend** and start a text interview. Answer the questions and open the report from **Interview History**.
+3. In **Knowledge Base**, upload [redis-streams.md](demo/redis-streams.md). When indexing completes, select it in **Knowledge Chat** and ask “When can a worker reclaim an abandoned message?” The file specifies **45 seconds**.
+4. In **Interview Schedule**, add an appointment and open it again from the calendar.
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    Client["Client"] --> API["REST API"]
-    API --> Boot["Spring Boot Application"]
-
-    Boot --> Resume["Resume Service"]
-    Boot --> AI["AI Service"]
-    Boot --> RAG["RAG Service"]
-    Boot --> Async["Async Task Service"]
-
-    Resume --> Async
-    Async --> Streams["Redis Streams"]
-    Streams --> Workers["Analysis and Vectorization Workers"]
-    Workers --> AI
-
-    RAG --> VectorDB["PostgreSQL + pgvector"]
-    Workers --> VectorDB
-```
-
-## Tech Stack
-
-| Technology | Role |
+| Component | Responsibilities |
 | --- | --- |
-| Java 21 | Application language |
-| Spring Boot | REST API and application framework |
-| Spring AI | Chat and embedding model integration |
-| PostgreSQL | Relational persistence |
-| pgvector | Vector storage and semantic search |
-| Redis | Redis Streams and API rate limiting |
-| Apache Tika | Document text extraction |
-| Gradle | Build and test automation |
-| Docker | Local infrastructure and application packaging |
+| React 18, TypeScript, Vite | Interview, resume, calendar, knowledge base, and settings screens |
+| Nginx | Serves the React build and proxies HTTP, SSE, and WebSocket traffic |
+| Spring Boot 4.1, Java 21, Spring AI | REST API, interview state, structured model responses, and PDF reports |
+| PostgreSQL and pgvector | Stores application records and indexes document embeddings for cosine similarity search |
+| Redis and Redisson | Redis Streams for background processing and rate limiting for model-backed endpoints |
+| RustFS and Apache Tika | S3-compatible document storage and text extraction |
 
-## Core Backend Flow
+`app/` contains the backend and tests. `frontend/` contains the React application. `docker/` contains the database initialization files, and `demo/` contains fictional sample data.
 
-### Resume analysis
+## Build and test
 
-```text
-Resume Upload
-  -> Apache Tika Parsing
-  -> Text Cleaning
-  -> SHA-256 Deduplication
-  -> Redis Stream
-  -> AI Resume Analysis
-  -> Persisted Result and Task Status
+Run the backend suite with Java 21 and Docker available. The frontend requires Node.js 24 and pnpm 11.25.0.
+
+```sh
+./gradlew :app:test --no-daemon
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend run build
+pnpm --dir frontend exec playwright install chromium
+pnpm --dir frontend run test:e2e
 ```
 
-### Knowledge-base Q&A
+## License
 
-```text
-Document Upload
-  -> Text Chunking
-  -> 1024-Dimensional Embeddings
-  -> PostgreSQL/pgvector
-  -> Query Rewrite
-  -> Dynamic Top-K and Similarity Filtering
-  -> LLM Response
-```
-
-Vector ingestion stages new chunks under a temporary job identifier. The application replaces the active vectors only after every batch has been embedded successfully, preventing partial ingestion from becoming searchable.
-
-## Running Locally
-
-### Prerequisites
-
-- Java 21
-- Docker with Docker Compose
-- A DashScope API key, or credentials for another configured OpenAI-compatible provider
-
-### Option 1: Run everything with Docker
-
-```bash
-cp .env.example .env
-```
-
-Set your API key in `.env` without committing the file:
-
-```dotenv
-AI_BAILIAN_API_KEY=replace_with_your_api_key
-POSTGRES_PASSWORD=replace_with_a_local_password
-```
-
-Start the application, PostgreSQL/pgvector, and Redis:
-
-```bash
-docker compose up --build
-```
-
-The API is available at `http://localhost:8080`. Swagger UI is available at `http://localhost:8080/swagger-ui.html`.
-
-### Option 2: Run the backend with Gradle
-
-Start PostgreSQL/pgvector and Redis:
-
-```bash
-docker compose -f docker-compose.dev.yml up -d
-```
-
-After configuring `.env`, run the backend:
-
-```bash
-./gradlew :app:bootRun
-```
-
-Run verification tasks with:
-
-```bash
-./gradlew test
-./gradlew build
-```
-
-## API Examples
-
-Upload a resume for asynchronous analysis:
-
-```bash
-curl -X POST http://localhost:8080/api/resumes/upload \
-  -F "file=@/path/to/resume.pdf"
-```
-
-Upload a knowledge-base document for asynchronous vectorization:
-
-```bash
-curl -X POST http://localhost:8080/api/knowledgebase/upload \
-  -F "file=@/path/to/document.pdf" \
-  -F "name=Backend Engineering Notes" \
-  -F "category=engineering"
-```
-
-Query one or more vectorized knowledge bases:
-
-```bash
-curl -X POST http://localhost:8080/api/knowledgebase/query \
-  -H "Content-Type: application/json" \
-  -d '{"knowledgeBaseIds":[1],"question":"How does the retry strategy work?"}'
-```
-
-Representative read endpoints include:
-
-- `GET /api/resumes`
-- `GET /api/resumes/{id}/detail`
-- `GET /api/knowledgebase/list`
-- `GET /api/knowledgebase/stats`
-
-## Project Scope
-
-This repository intentionally focuses on backend engineering and AI/RAG integration rather than implementing every feature expected from a production interview platform. Authentication, a user-facing frontend, billing, and large-scale deployment infrastructure are outside the current scope.
-
-## Credits
-
-This project is an educational derivative based on the open-source [Snailclimb/interview-guide](https://github.com/Snailclimb/interview-guide) project and has been substantially simplified and refactored for backend engineering study and portfolio demonstration.
-
-The project follows the [AGPL-3.0 license](LICENSE). Original upstream authorship and attribution are preserved; this repository does not claim that the entire original system was authored from scratch.
+[AGPL-3.0](LICENSE) · [Notices](NOTICE.md)

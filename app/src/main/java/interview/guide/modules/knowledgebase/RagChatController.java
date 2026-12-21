@@ -26,34 +26,45 @@ import reactor.core.publisher.Flux;
 
 import java.util.List;
 
-
+/**
+ * RAG Chat controller
+ */
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@Tag(name = "RAG 问答", description = "基于知识库的智能问答会话")
+@Tag(name = "RAG Questions and Answers", description = "Smart Q & Answer Session based on the knowledge base")
 public class RagChatController {
 
     private final RagChatSessionService sessionService;
 
-
+    /**
+     * Create a new session
+     */
     @PostMapping("/api/rag-chat/sessions")
     public Result<SessionDTO> createSession(@Valid @RequestBody CreateSessionRequest request) {
         return Result.success(sessionService.createSession(request));
     }
 
-
+    /**
+     * Fetch Session List
+     */
     @GetMapping("/api/rag-chat/sessions")
     public Result<List<SessionListItemDTO>> listSessions() {
         return Result.success(sessionService.listSessions());
     }
 
-
+    /**
+     * Get Session Details (including Message History)
+     * GET /api/rag-chat/sessions/{sessionId}
+     */
     @GetMapping("/api/rag-chat/sessions/{sessionId}")
     public Result<SessionDetailDTO> getSessionDetail(@PathVariable Long sessionId) {
         return Result.success(sessionService.getSessionDetail(sessionId));
     }
 
-
+    /**
+     * Update Session Title
+     */
     @PutMapping("/api/rag-chat/sessions/{sessionId}/title")
     public Result<Void> updateSessionTitle(
             @PathVariable Long sessionId,
@@ -62,14 +73,19 @@ public class RagChatController {
         return Result.success(null);
     }
 
-
+    /**
+     * Toggle Summit Top State
+     * PUT /api/rag-chat/sessions/{sessionId}/pin
+     */
     @PutMapping("/api/rag-chat/sessions/{sessionId}/pin")
     public Result<Void> togglePin(@PathVariable Long sessionId) {
         sessionService.togglePin(sessionId);
         return Result.success(null);
     }
 
-
+    /**
+     * Update session knowledge base
+     */
     @PutMapping("/api/rag-chat/sessions/{sessionId}/knowledge-bases")
     public Result<Void> updateSessionKnowledgeBases(
             @PathVariable Long sessionId,
@@ -78,42 +94,64 @@ public class RagChatController {
         return Result.success(null);
     }
 
-
+    /**
+     * Remove Session
+     * DELETE /api/rag-chat/sessions/{sessionId}
+     */
     @DeleteMapping("/api/rag-chat/sessions/{sessionId}")
     public Result<Void> deleteSession(@PathVariable Long sessionId) {
         sessionService.deleteSession(sessionId);
         return Result.success(null);
     }
 
-
+    /**
+     * Send Message (stream SSE)
+     * Fluid response design:
+     * 1. Save user messages and create AI messages in place first
+     * 2. Back Flow Response
+     * 3. Update messages via echo when the flow is finished
+     */
     @PostMapping(value = "/api/rag-chat/sessions/{sessionId}/messages/stream",
                  produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> sendMessageStream(
             @PathVariable Long sessionId,
             @Valid @RequestBody SendMessageRequest request) {
 
-        log.info("收到 RAG 聊天流式请求: sessionId={}, question={}, 线程: {} (虚拟线程: {})",
-            sessionId, request.question(), Thread.currentThread(), Thread.currentThread().isVirtual());
+        log.info("RAD Chat Flow Request:{}, questionLength={}, thread: {} (virtual threads: {})",
+            sessionId, request.question().length(), Thread.currentThread(), Thread.currentThread().isVirtual());
 
+        // 1. Prepare message (save user messages and create AI messages in place)
         Long messageId = sessionService.prepareStreamMessage(sessionId, request.question());
 
+        // 2. Get a current response
         StringBuilder fullContent = new StringBuilder();
 
         return sessionService.getStreamAnswer(sessionId, request.question())
             .doOnNext(fullContent::append)
+            // Use ServerSentEvent packaging, rewording to avoid damaging SSE formatting
             .map(chunk -> ServerSentEvent.<String>builder()
                 .data(chunk.replace("\n", "\\n").replace("\r", "\\r"))
                 .build())
             .doOnComplete(() -> {
+                // 3. Update message after streaming is finished
                 sessionService.completeStreamMessage(messageId, fullContent.toString());
-                log.info("RAG 聊天流式完成: sessionId={}, messageId={}", sessionId, messageId);
+                log.info("RAG Chat Flow Finish: sessionId={}, messageId={}", sessionId, messageId);
             })
-            .doOnError(e -> {
+            .doOnCancel(() -> {
+                // Save part of generated content when client breaks and finish AI message take place
                 String content = !fullContent.isEmpty()
                     ? fullContent.toString()
-                    : "【错误】回答生成失败：" + e.getMessage();
+                    : "Answer generation canceled";
                 sessionService.completeStreamMessage(messageId, content);
-                log.error("RAG 聊天流式错误: sessionId={}", sessionId, e);
+                log.info("RAG Chat Flow Cancelled: sessionId={}, messageId={}", sessionId, messageId);
+            })
+            .doOnError(e -> {
+                // Saves received contents when error
+                String content = !fullContent.isEmpty()
+                    ? fullContent.toString()
+                    : "[Error] Answer generation failed:" + e.getMessage();
+                sessionService.completeStreamMessage(messageId, content);
+                log.error("RAG Chat Flow Error: sessionId={}", sessionId, e);
             });
     }
 }

@@ -14,11 +14,10 @@ class RetrievalPolicyTest {
   void setUp() {
     KnowledgeBaseQueryProperties properties = new KnowledgeBaseQueryProperties();
     KnowledgeBaseQueryProperties.Search search = properties.getSearch();
-    search.setShortQueryMaxLength(4);
-    search.setMediumQueryMaxLength(12);
-    search.setTopKShort(5);
-    search.setTopKMedium(10);
-    search.setTopKLong(15);
+    search.setShortQueryLength(4);
+    search.setTopkShort(5);
+    search.setTopkMedium(10);
+    search.setTopkLong(15);
     search.setMinScoreShort(0.32);
     search.setMinScoreDefault(0.28);
     policy = new RetrievalPolicy(properties);

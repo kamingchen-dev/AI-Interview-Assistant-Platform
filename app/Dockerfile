@@ -1,20 +1,15 @@
-FROM gradle:8.14-jdk21 AS builder
-
+# syntax=docker/dockerfile:1
+FROM eclipse-temurin:21-jdk AS builder
 WORKDIR /workspace
 
-# Copy build metadata first so dependency resolution remains cacheable.
 COPY settings.gradle gradlew ./
-COPY gradle gradle
+COPY gradle/ gradle/
 COPY app/build.gradle app/
-RUN gradle dependencies --no-daemon || true
-
-COPY . .
-RUN gradle :app:bootJar --no-daemon -x test
+COPY app/src/main/ app/src/main/
+RUN --mount=type=cache,target=/root/.gradle ./gradlew :app:bootJar --no-daemon
 
 FROM eclipse-temurin:21-jre
-
 WORKDIR /app
 COPY --from=builder /workspace/app/build/libs/*.jar app.jar
-
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]

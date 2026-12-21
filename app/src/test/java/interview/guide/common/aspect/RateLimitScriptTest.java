@@ -12,7 +12,9 @@ import java.lang.annotation.ElementType;
 import java.lang.reflect.Method;
 import static org.junit.jupiter.api.Assertions.*;
 
-
+/**
+ * 限流注解单元测试
+ */
 @DisplayName("限流注解单元测试")
 class RateLimitScriptTest {
 
@@ -25,6 +27,7 @@ class RateLimitScriptTest {
                 RateLimit.class.getAnnotation(Target.class).value());
         assertEquals(3, RateLimit.Dimension.values().length);
         assertEquals(5, RateLimit.TimeUnit.values().length);
+        // 验证 @Repeatable 存在
         assertNotNull(RateLimit.class.getAnnotation(Repeatable.class));
     }
 

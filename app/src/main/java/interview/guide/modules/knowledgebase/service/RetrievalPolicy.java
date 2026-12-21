@@ -1,11 +1,8 @@
 package interview.guide.modules.knowledgebase.service;
 
-import org.springframework.stereotype.Component;
-
 /**
  * Selects transparent retrieval parameters from the normalized query length.
  */
-@Component
 public class RetrievalPolicy {
 
   private final KnowledgeBaseQueryProperties.Search properties;
@@ -16,13 +13,13 @@ public class RetrievalPolicy {
 
   public SearchParameters resolve(String query) {
     int queryLength = query.replaceAll("\\s+", "").length();
-    if (queryLength <= properties.getShortQueryMaxLength()) {
-      return new SearchParameters(properties.getTopKShort(), properties.getMinScoreShort());
+    if (queryLength <= properties.getShortQueryLength()) {
+      return new SearchParameters(properties.getTopkShort(), properties.getMinScoreShort());
     }
-    if (queryLength <= properties.getMediumQueryMaxLength()) {
-      return new SearchParameters(properties.getTopKMedium(), properties.getMinScoreDefault());
+    if (queryLength <= 12) {
+      return new SearchParameters(properties.getTopkMedium(), properties.getMinScoreDefault());
     }
-    return new SearchParameters(properties.getTopKLong(), properties.getMinScoreDefault());
+    return new SearchParameters(properties.getTopkLong(), properties.getMinScoreDefault());
   }
 
   public record SearchParameters(int topK, double minScore) {

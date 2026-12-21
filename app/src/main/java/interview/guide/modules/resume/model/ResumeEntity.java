@@ -1,20 +1,14 @@
 package interview.guide.modules.resume.model;
 
 import interview.guide.common.model.AsyncTaskStatus;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Index;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
 
-
+/**
+ * Curricula vitae
+ * Resume Entity for deduplication and persistence
+ */
 @Entity
 @Table(name = "resumes", indexes = {
     @Index(name = "idx_resume_hash", columnList = "fileHash", unique = true)
@@ -25,30 +19,66 @@ public class ResumeEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // The SHA-256 HS for the file contents, for de-heavy
     @Column(nullable = false, unique = true, length = 64)
     private String fileHash;
 
+    // Original filename
     @Column(nullable = false)
     private String originalFilename;
 
+    // File Size (bytes)
     private Long fileSize;
 
+    // File type
     private String contentType;
 
+    // RustFS stored files Key
+    @Column(length = 500)
+    private String storageKey;
+
+    // RustFS stored file URL
+    @Column(length = 1000)
+    private String storageUrl;
+
+    // The text of the curriculum vitae is parsed
     @Column(columnDefinition = "TEXT")
     private String resumeText;
 
+    // Upload Time
     @Column(nullable = false)
     private LocalDateTime uploadedAt;
 
+    // Last visit time
     private LocalDateTime lastAccessedAt;
 
+    // Number of visits
     private Integer accessCount = 0;
 
+    // Analyze state (new upload with PENDING, as COMPLETED after an asymptomatic analysis is completed)
     @Enumerated(EnumType.STRING)
     @Column(length = 20)
     private AsyncTaskStatus analyzeStatus = AsyncTaskStatus.PENDING;
 
+    /**
+     * The last effective progress time (state change and heartbeat move) is used to hold the task back to determination.
+     */
+    @jakarta.persistence.Column(name = "analyze_updated_at")
+    private java.time.LocalDateTime analyzeUpdatedAt;
+
+    /**
+     * Restores the number of automatic supplemental drops by the scheduler (move-re-test zero), independent of Stream retryCount.
+     */
+    @jakarta.persistence.Column(name = "analyze_recovery_count", nullable = false)
+    private int analyzeRecoveryCount = 0;
+
+    /**
+     * Current PROCESSING executes the intergenerational value; the condition heartbeat and the terminal writing must match the value.
+     */
+    @Column(name = "analyze_attempt_id", length = 36)
+    private String analyzeAttemptId;
+
+    // Analyse error information (record on failure)
     @Column(length = 500)
     private String analyzeError;
 
@@ -59,6 +89,7 @@ public class ResumeEntity {
         accessCount = 1;
     }
 
+    // Getters and Setters
     public Long getId() {
         return id;
     }
@@ -97,6 +128,22 @@ public class ResumeEntity {
 
     public void setContentType(String contentType) {
         this.contentType = contentType;
+    }
+
+    public String getStorageKey() {
+        return storageKey;
+    }
+
+    public void setStorageKey(String storageKey) {
+        this.storageKey = storageKey;
+    }
+
+    public String getStorageUrl() {
+        return storageUrl;
+    }
+
+    public void setStorageUrl(String storageUrl) {
+        this.storageUrl = storageUrl;
     }
 
     public String getResumeText() {
@@ -140,12 +187,39 @@ public class ResumeEntity {
         return analyzeStatus;
     }
 
+    public java.time.LocalDateTime getAnalyzeUpdatedAt() {
+        return analyzeUpdatedAt;
+    }
+
+    public void setAnalyzeUpdatedAt(java.time.LocalDateTime analyzeUpdatedAt) {
+        this.analyzeUpdatedAt = analyzeUpdatedAt;
+    }
+
+    public int getAnalyzeRecoveryCount() {
+        return analyzeRecoveryCount;
+    }
+
+    public void setAnalyzeRecoveryCount(int analyzeRecoveryCount) {
+        this.analyzeRecoveryCount = analyzeRecoveryCount;
+    }
+
+    public String getAnalyzeAttemptId() {
+        return analyzeAttemptId;
+    }
+
+    public void setAnalyzeAttemptId(String analyzeAttemptId) {
+        this.analyzeAttemptId = analyzeAttemptId;
+    }
+
+    public void setAnalyzeStatus(AsyncTaskStatus analyzeStatus) {
+        this.analyzeStatus = analyzeStatus;
+    }
+
     public String getAnalyzeError() {
         return analyzeError;
     }
 
-    public void updateAnalysisStatus(AsyncTaskStatus status, String error) {
-        this.analyzeStatus = status;
-        this.analyzeError = error;
+    public void setAnalyzeError(String analyzeError) {
+        this.analyzeError = analyzeError;
     }
 }

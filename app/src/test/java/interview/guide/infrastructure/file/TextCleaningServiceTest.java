@@ -10,7 +10,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-
+/**
+ * TextCleaningService 单元测试
+ */
 @DisplayName("文本清理服务测试")
 class TextCleaningServiceTest {
 
@@ -254,6 +256,7 @@ class TextCleaningServiceTest {
 
             String result = textCleaningService.cleanTextWithLimit(input, maxLength);
 
+            // 清理后应该是 "内容\n\n长文本"，然后截断到5个字符
             assertTrue(result.length() <= maxLength);
         }
 

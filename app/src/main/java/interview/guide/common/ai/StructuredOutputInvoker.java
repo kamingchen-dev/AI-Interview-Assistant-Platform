@@ -4,6 +4,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import interview.guide.common.exception.BusinessException;
 import interview.guide.common.exception.ErrorCode;
+import interview.guide.common.log.ErrorLogSanitizer;
 import org.slf4j.Logger;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.converter.BeanOutputConverter;
@@ -13,15 +14,17 @@ import org.springframework.stereotype.Component;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-
+/**
+ * Harmonizes the packaging and structure output call and re-test policy.
+ */
 @Component
 public class StructuredOutputInvoker {
 
     private static final String STRICT_JSON_INSTRUCTION = """
-请仅返回可被 JSON 解析器直接解析的 JSON 对象，并严格满足字段结构要求：
-1) 不要输出 Markdown 代码块（如 ```json）。
-2) 不要输出任何解释文字、前后缀、注释。
-3) 所有字符串内引号必须正确转义。
+Please only return the JSON object that can be directly interpreted by the JSON parser and strictly meet the field structure requirements:
+1) Do not output Markdown code blocks (e. g., markdown code blocks) ```json）。
+2) Do not export any explanatory text, prefixes, notes.
+3) All strings must be correctly transliterated.
     """;
 
     private static final String METRIC_INVOCATIONS = "app.ai.structured_output.invocations";
@@ -85,11 +88,13 @@ public class StructuredOutputInvoker {
                 lastError = e;
                 recordAttempt(contextTag, STATUS_FAILURE);
                 if (attempt < maxAttempts) {
-                    log.warn("{}结构化解析失败，准备重试: attempt={}/{}, error={}",
-                        logContext, attempt, maxAttempts, e.getMessage());
+                    log.warn("{} returned invalid structured output. Retrying: attempt={}/{}, error={}",
+                        logContext, attempt, maxAttempts, ErrorLogSanitizer.summarize(e),
+                        ErrorLogSanitizer.forLogging(e));
                 } else {
-                    log.error("{}结构化解析失败，已达最大重试次数: attempts={}, error={}",
-                        logContext, maxAttempts, e.getMessage());
+                    log.error("{} failed after {} structured output attempts: {}",
+                        logContext, maxAttempts, ErrorLogSanitizer.summarize(e),
+                        ErrorLogSanitizer.forLogging(e));
                 }
             }
         }
@@ -97,7 +102,7 @@ public class StructuredOutputInvoker {
         recordInvocation(contextTag, STATUS_FAILURE, startNanos);
         throw new BusinessException(
             errorCode,
-            errorPrefix + (lastError != null ? lastError.getMessage() : "unknown")
+            errorPrefix + "Please try again later."
         );
     }
 
@@ -133,7 +138,7 @@ public class StructuredOutputInvoker {
             if (!repaired.equals(content)) {
                 try {
                     T result = outputConverter.convert(repaired);
-                    log.warn("{}结构化 JSON 存在未转义引号，已在本地修复后解析成功", logContext);
+                    log.warn("{}Structured JSON exists with untransformed quote marks, which have been successfully parsed after local restoration", logContext);
                     return result;
                 } catch (Exception repairError) {
                     firstError.addSuppressed(repairError);
@@ -206,10 +211,10 @@ public class StructuredOutputInvoker {
         if (retryAppendStrictJsonInstruction) {
             prompt.append(STRICT_JSON_INSTRUCTION).append('\n');
         }
-        prompt.append("上次输出解析失败，请仅返回合法 JSON。");
+        prompt.append("Return a JSON object that matches the requested schema.");
 
         if (includeLastErrorInRetryPrompt && lastError != null && lastError.getMessage() != null) {
-            prompt.append("\n上次失败原因：")
+            prompt.append("\nThe previous response failed validation: ")
                 .append(sanitizeErrorMessage(lastError.getMessage()));
         }
         return prompt.toString();

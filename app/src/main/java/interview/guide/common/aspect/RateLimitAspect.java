@@ -20,11 +20,14 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-
+/**
+ * AOP Cut-Cut-In
+ * Support for recapitulation. Multiple flow limits on the same method are checked and deducted in the first Lua call
+ */
 @Slf4j
 @Aspect
 @Component
@@ -42,7 +45,7 @@ public class RateLimitAspect {
             ClassPathResource resource = new ClassPathResource("scripts/rate_limit_single.lua");
             LUA_SCRIPT = new String(resource.getContentAsByteArray(), StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new IllegalStateException("加载限流 Lua 脚本失败", e);
+            throw new IllegalStateException("Loading of the limited stream Lua script failed", e);
         }
     }
 
@@ -54,10 +57,12 @@ public class RateLimitAspect {
 
     private void loadScript() {
         this.luaScriptSha = rScript.scriptLoad(LUA_SCRIPT);
-        log.info("限流 Lua 脚本加载完成, SHA1: {}", luaScriptSha);
+        log.info("Stream limit Lua script loaded, SHA1: {}", luaScriptSha);
     }
 
-
+    /**
+     * Round notification: the method of interpreting the intercept belt @RateLimit or @RateLimit. Container
+     */
     @Around("@annotation(interview.guide.common.annotation.RateLimit) || " +
             "@annotation(interview.guide.common.annotation.RateLimit.Container)")
     public Object around(ProceedingJoinPoint joinPoint) throws Throwable {
@@ -70,30 +75,34 @@ public class RateLimitAspect {
         long nowMs = System.currentTimeMillis();
         String requestId = UUID.randomUUID().toString();
 
+        List<Object> keysList = new ArrayList<>(rules.length);
+        List<Object> args = new ArrayList<>(3 + rules.length * 3);
+        List<RateLimitContext> contexts = new ArrayList<>(rules.length);
+        args.add(String.valueOf(nowMs));
+        args.add(requestId);
+        args.add(String.valueOf(rules.length));
+
         for (RateLimit rule : rules) {
             long intervalMs = calculateIntervalMs(rule.interval(), rule.timeUnit());
             String key = generateKey(className, methodName, rule.dimension());
 
-            Long result = executeRateLimitScript(key, nowMs, requestId, intervalMs, rule.count());
+            keysList.add(key);
+            args.add(String.valueOf(1));
+            args.add(String.valueOf(intervalMs));
+            args.add(String.valueOf(rule.count()));
+            contexts.add(new RateLimitContext(rule, key));
+        }
 
-            if (result == null || result == 0) {
-                return handleRateLimitExceeded(joinPoint, rule, key);
-            }
+        Long result = executeRateLimitScript(keysList, args.toArray());
+        if (result == null || result <= 0) {
+            RateLimitContext failedContext = resolveFailedContext(result, contexts);
+            return handleRateLimitExceeded(joinPoint, failedContext.rule(), failedContext.key());
         }
 
         return joinPoint.proceed();
     }
 
-    private Long executeRateLimitScript(String key, long nowMs, String requestId, long intervalMs, double count) {
-        List<Object> keysList = Collections.singletonList(key);
-        Object[] args = {
-                String.valueOf(nowMs),
-                String.valueOf(1),
-                String.valueOf(intervalMs),
-                String.valueOf(count),
-                requestId
-        };
-
+    private Long executeRateLimitScript(List<Object> keysList, Object[] args) {
         try {
             Object resultObj = rScript.evalSha(
                     RScript.Mode.READ_WRITE,
@@ -104,6 +113,7 @@ public class RateLimitAspect {
             );
             return convertToLong(resultObj);
         } catch (org.redisson.client.RedisException e) {
+            // Lost script cache after reboot, reload and retry
             if (e.getMessage() != null && e.getMessage().contains("NOSCRIPT")) {
                 loadScript();
                 Object resultObj = rScript.evalSha(
@@ -117,6 +127,16 @@ public class RateLimitAspect {
             }
             throw e;
         }
+    }
+
+    private RateLimitContext resolveFailedContext(Long result, List<RateLimitContext> contexts) {
+        if (result != null && result < 0) {
+            int failedIndex = (int) Math.min(Math.abs(result) - 1, contexts.size() - 1L);
+            if (failedIndex >= 0) {
+                return contexts.get(failedIndex);
+            }
+        }
+        return contexts.get(0);
     }
 
     private long calculateIntervalMs(long interval, RateLimit.TimeUnit unit) {
@@ -136,12 +156,12 @@ public class RateLimitAspect {
         if (obj instanceof String s) {
             try {
                 return Long.parseLong(s);
-            } catch (NumberFormatException e) {
-                log.warn("无法将字符串转换为Long: {}", obj);
+            } catch (NumberFormatException ignored) {
+                log.warn("Could not close temporary folder: %s: {}", obj);
                 return null;
             }
         }
-        log.warn("不支持的对象类型转换为Long: {}", obj != null ? obj.getClass().getName() : "null");
+        log.warn("Unsupported object type converted to Long: {}", obj != null ? obj.getClass().getName() : "null");
         return null;
     }
 
@@ -164,7 +184,7 @@ public class RateLimitAspect {
             try {
                 Method fallbackMethod = findFallbackMethod(joinPoint, rateLimit.fallback());
                 if (fallbackMethod != null) {
-                    log.debug("限流触发，执行降级方法: {}.{} -> {}",
+                    log.debug("Flow limit triggers, and the downgrade method is performed: {}.{} -> {}",
                             joinPoint.getTarget().getClass().getSimpleName(),
                             methodName,
                             rateLimit.fallback());
@@ -175,13 +195,13 @@ public class RateLimitAspect {
                     }
                 }
             } catch (Exception e) {
-                log.error("降级方法执行失败: {}", rateLimit.fallback(), e);
+                log.error("Degrade method failed to be implemented: {}", rateLimit.fallback(), e);
             }
         }
 
-        log.debug("限流触发，拒绝请求: key={}, count={} per {} {}",
+        log.debug("Flow limit trigger, denied request: key={}, count={} per {} {}",
                 key, rateLimit.count(), rateLimit.interval(), rateLimit.timeUnit());
-        throw new RateLimitExceededException("请求过于频繁，请稍后再试");
+        throw new RateLimitExceededException("Please try again later.");
     }
 
     private Method findFallbackMethod(ProceedingJoinPoint joinPoint, String fallbackName) {
@@ -199,7 +219,7 @@ public class RateLimitAspect {
                 method.setAccessible(true);
                 return method;
             } catch (NoSuchMethodException ex) {
-                log.warn("未找到降级方法: {}.{} (需无参或参数列表一致)",
+                log.warn("No downgrading method found: {}.{} (Need to be non-flexibility or consistent list of parameters)",
                         targetClass.getSimpleName(), fallbackName);
                 return null;
             }
@@ -254,5 +274,8 @@ public class RateLimitAspect {
         }
 
         return "anonymous";
+    }
+
+    private record RateLimitContext(RateLimit rule, String key) {
     }
 }

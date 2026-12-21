@@ -10,52 +10,79 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 
-
+/**
+ * Document Hashi Services
+ * Unifiedly provide the Hashi computing function for file weighting
+ */
 @Slf4j
 @Service
 public class FileHashService {
 
     private static final String HASH_ALGORITHM = "SHA-256";
-    private static final int BUFFER_SIZE_BYTES = 8192;
+    private static final int BUFFER_SIZE = 8192;
 
-
+    /**
+     * Calculates the SHA-256 Hashi value of the file
+     *
+     * @param file MultipartFile File
+     * @return Hexadecimal Hash string
+     */
     public String calculateHash(MultipartFile file) {
-        try (InputStream inputStream = file.getInputStream()) {
-            return calculateHash(inputStream);
+        try {
+            return calculateHash(file.getBytes());
         } catch (IOException e) {
-            log.error("读取文件内容失败", e);
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "计算文件哈希失败");
+            log.error("Failed to read file contents", e);
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "Calculating file Hash failed");
         }
     }
 
-
-    public String calculateHash(byte[] content) {
+    /**
+     * The HA-256 Hashi value for calculating the byte array
+     *
+     * @param data Bytes
+     * @return Hexadecimal Hash string
+     */
+    public String calculateHash(byte[] data) {
         try {
             MessageDigest digest = MessageDigest.getInstance(HASH_ALGORITHM);
-            return HexFormat.of().formatHex(digest.digest(content));
+            byte[] hashBytes = digest.digest(data);
+            return bytesToHex(hashBytes);
         } catch (NoSuchAlgorithmException e) {
-            log.error("哈希算法不支持: {}", HASH_ALGORITHM, e);
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "计算文件哈希失败");
+            log.error("The Hashi algorithm does not support: {}", HASH_ALGORITHM, e);
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "Calculating file Hash failed");
         }
     }
 
-
+    /**
+     * Sha-256 Hashi value for current-based files (for large files)
+     *
+     * @param inputStream Input Flow
+     * @return Hexadecimal Hash string
+     */
     public String calculateHash(InputStream inputStream) {
         try {
             MessageDigest digest = MessageDigest.getInstance(HASH_ALGORITHM);
-            byte[] buffer = new byte[BUFFER_SIZE_BYTES];
+            byte[] buffer = new byte[BUFFER_SIZE];
             int bytesRead;
             while ((bytesRead = inputStream.read(buffer)) != -1) {
                 digest.update(buffer, 0, bytesRead);
             }
-            return HexFormat.of().formatHex(digest.digest());
+            return bytesToHex(digest.digest());
         } catch (NoSuchAlgorithmException | IOException e) {
-            log.error("计算文件哈希失败", e);
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "计算文件哈希失败");
+            log.error("Calculating file Hash failed", e);
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "Calculating file Hash failed");
         }
     }
 
-
+    /**
+     * Convert byte arrays to hexadecimal string
+     */
+    private String bytesToHex(byte[] bytes) {
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            result.append(String.format("%02x", b));
+        }
+        return result.toString();
+    }
 }

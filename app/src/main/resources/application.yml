@@ -1,16 +1,21 @@
+# AI Interview Platform Configuration
+# Smart AI interviewer platform configuration
+
 logging:
   charset:
     console: UTF-8
     file: UTF-8
 
 server:
-  port: ${SERVER_PORT:8080}
+  port: 8080
+  # Specify HTTP response code
   servlet:
     encoding:
       charset: UTF-8
       enabled: true
       force: true
 
+# SpringDoc OpenAPI / Swagger Configuration
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
@@ -21,108 +26,351 @@ springdoc:
   packages-to-scan: interview.guide.modules
 
 spring:
+  config:
+    import: optional:classpath:voice-interview-opening.yml
   application:
-    name: ai-interview-assistant
+    name: ai-interview-platform
+
+  # Enable virtual threads (Java 21+)
+  # Significant increase in the co-location capacity of I/O-intensive scenarios, especially for AI calls and SSE long connections
   threads:
     virtual:
       enabled: true
+
+  # PostgreSQL database configuration
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:interview_guide}
     username: ${POSTGRES_USER:postgres}
-    password: ${POSTGRES_PASSWORD:password}
+    # Default with docker-compose.dev.yml (no change is required when local reliance on containers + BootRun only)
+    password: ${POSTGRES_PASSWORD:123456}
     driver-class-name: org.postgresql.Driver
+
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     show-sql: false
     properties:
       hibernate:
         format_sql: true
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 1
+
   servlet:
     multipart:
       enabled: true
-      max-file-size: 50MB
-      max-request-size: 50MB
+      max-file-size: 50MB  # Support for uploading of knowledge base (CV is limited to operational level)
+      max-request-size: 51MB
+
+
+  # Redisson Configuration (using Spring.redis.redisson, reference to official documents)
   redis:
     redisson:
       config: |
         singleServerConfig:
           address: "redis://${REDIS_HOST:localhost}:${REDIS_PORT:6379}"
-          database: 0
-          connectionMinimumIdleSize: 4
-          connectionPoolSize: 16
+          database: ${REDIS_DATABASE:0}
+          connectionMinimumIdleSize: 10
+          connectionPoolSize: 64
+          subscriptionConnectionMinimumIdleSize: 1
+          subscriptionConnectionPoolSize: 50
+
+  # Spring AI configuration (chat + embedding unifiedly driven by app.ai.providers, without autoconfigration)
   ai:
+    # Disable automatic retesting mechanism to allow abnormal returns immediately
     retry:
-      max-attempts: 1
+      max-attempts: 1  # Do not try again. Failure returns immediately.
       on-client-errors: false
+    # PostgreSQL Vector Store Configuration
     vectorstore:
       pgvector:
         index-type: HNSW
         distance-type: COSINE_DISTANCE
-        dimensions: 1024
-        initialize-schema: true
-        remove-existing-vector-store-table: false
+        dimensions: 1024  # Same as the verctor_store
+        initialize-schema: false # Scema is managed uniformly by Flyway
+        remove-existing-vector-store-table: false  # Retain existing tables and data
 
+# Application custom configuration
 app:
-  redis-stream:
-    max-retries: ${REDIS_STREAM_MAX_RETRIES:3}
-    batch-size: ${REDIS_STREAM_BATCH_SIZE:10}
-    pending-idle-timeout-ms: ${REDIS_STREAM_PENDING_IDLE_TIMEOUT_MS:300000}
-    pending-claim-batch-size: ${REDIS_STREAM_PENDING_CLAIM_BATCH_SIZE:10}
-    poll-interval-ms: ${REDIS_STREAM_POLL_INTERVAL_MS:1000}
-    max-length: ${REDIS_STREAM_MAX_LENGTH:1000}
-    max-error-characters: ${REDIS_STREAM_MAX_ERROR_CHARACTERS:500}
   ai:
-    default-provider: dashscope
+    default-provider: ${APP_AI_DEFAULT_PROVIDER:dashscope}
     default-embedding-provider: dashscope
-    embedding-dimensions: 1024
+    embedding-dimensions: ${APP_AI_EMBEDDING_DIMENSIONS:1024}
+    security:
+      api-key-encryption-key: ${APP_AI_CONFIG_ENCRYPTION_KEY:}
+      require-encryption-key: ${APP_AI_CONFIG_REQUIRE_ENCRYPTION_KEY:true}
+      allow-fallback-encryption-key: ${APP_AI_CONFIG_ALLOW_FALLBACK_ENCRYPTION_KEY:false}
+    # The file file is available for the user profile at the time of running.
+    # The development environment is written by default under the user's home directory to avoid contamination of the source directory or the classpath resource in jar.
+    config-yaml-path: ${APP_AI_CONFIG_YAML_PATH:${user.home}/.interview-guide/llm-providers.yml}
+    config-env-path: ${APP_AI_CONFIG_ENV_PATH:${user.home}/.interview-guide/llm-providers.env}
+    agent-utils:
+      skills-root: ${APP_AI_AGENT_UTILS_SKILLS_ROOT:classpath:skills}
     providers:
       dashscope:
         base-url: ${AI_BAILIAN_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
-        api-key: ${AI_BAILIAN_API_KEY}
-        model: ${AI_MODEL:qwen3.5-flash}
-        embedding-model: ${AI_EMBEDDING_MODEL:text-embedding-v3}
+        api-key: ${AI_BAILIAN_API_KEY:}
+        model: ${AI_MODEL:qwen3.8-flash}
+        alternative-models: [qwen4-max]
+        embedding-model: ${AI_EMBEDDING_MODEL:qwen3.7-text-embedding}
+        embedding-dimensions: 1024
+        supports-embedding: true
+      lmstudio:
+        base-url: http://localhost:1234
+        api-key: ${PROVIDER_LMSTUDIO_API_KEY:lm-studio}
+        model: ${PROVIDER_LMSTUDIO_MODEL:qwen/qwen3.5-9b}
+        supports-embedding: false
+      # = = = Preset Provider (available after API Key)=====
+      # Moonshot AI/ Kimi (OpenAI-compatible) https://platform.moonshot.cn/
+      kimi:
+        base-url: https://api.moonshot.cn/v1
+        api-key: ${PROVIDER_KIMI_API_KEY:}
+        model: ${PROVIDER_KIMI_MODEL:kimi-k3.1-pro}
+        alternative-models: [kimi-k3]
+        temperature: 1
+        supports-embedding: false
+      # DeepSeek (OpenAI-compatible) https://api-docs.deepseek.com/
+      deepseek:
+        base-url: https://api.deepseek.com
+        api-key: ${PROVIDER_DEEPSEEK_API_KEY:}
+        model: ${PROVIDER_DEEPSEEK_MODEL:deepseek-flash}
+        alternative-models: [deepseek-v4-pro]
+        supports-embedding: false
+      # Ideas AI/ GLM (OpenAI compatible) https://open.bigmodel.cn/
+      glm:
+        base-url: https://open.bigmodel.cn/api/paas/v4
+        api-key: ${PROVIDER_GLM_API_KEY:}
+        model: ${PROVIDER_GLM_MODEL:glm-5.3}
+        alternative-models: [glm-5.3-flash]
+        embedding-model: embedding-3
         embedding-dimensions: 1024
         supports-embedding: true
     advisors:
       enabled: ${APP_AI_ADVISORS_ENABLED:true}
+      tool-call-enabled: ${APP_AI_ADVISORS_TOOL_CALL_ENABLED:true}
+      tool-call-conversation-history-enabled: ${APP_AI_ADVISORS_TOOL_CALL_CONVERSATION_HISTORY_ENABLED:false}
       message-chat-memory-enabled: ${APP_AI_ADVISORS_MESSAGE_CHAT_MEMORY_ENABLED:false}
-      message-chat-memory-max-messages: ${APP_AI_ADVISORS_MESSAGE_CHAT_MEMORY_MAX_MESSAGES:20}
+      message-chat-memory-max-messages: ${APP_AI_ADVISORS_MESSAGE_CHAT_MEMORY_MAX_MESSAGES:120}
       simple-logger-enabled: ${APP_AI_ADVISORS_SIMPLE_LOGGER_ENABLED:false}
-      safeguard-enabled: ${APP_AI_ADVISORS_SAFEGUARD_ENABLED:true}
+    # Number of retryes of structured output (for business layers when BeanOutputConverter parses failed)
     structured-max-attempts: ${APP_AI_STRUCTURED_MAX_ATTEMPTS:2}
+    # Whether to insert the last error in the hint when retrying to help model-directed fix output
     structured-include-last-error: ${APP_AI_STRUCTURED_INCLUDE_LAST_ERROR:true}
+    # Whether to enable the "Physician retesting " word (reuse the original system version for each retry after closing)
     structured-retry-use-repair-prompt: ${APP_AI_STRUCTURED_RETRY_USE_REPAIR_PROMPT:true}
+    # Whether to add a strict JSON command to the restore retesting word
     structured-retry-append-strict-json-instruction: ${APP_AI_STRUCTURED_RETRY_APPEND_STRICT_JSON_INSTRUCTION:true}
+    # Maximum length of error message injected into retry hint
     structured-error-message-max-length: ${APP_AI_STRUCTURED_ERROR_MESSAGE_MAX_LENGTH:200}
+    # Whether to turn on the structured output call indicator (invations/attempts/latency)
     structured-metrics-enabled: ${APP_AI_STRUCTURED_METRICS_ENABLED:true}
+    # Whether to enable Spring AI 2.0 entry value assessment retry (stuctured-max-attempts at failure)
     structured-schema-validation-enabled: ${APP_AI_STRUCTURED_SCHEMA_VALIDATION_ENABLED:true}
     rag:
-      stream-probe-characters: ${APP_AI_RAG_STREAM_PROBE_CHARACTERS:120}
-      max-rewrite-history-characters: ${APP_AI_RAG_MAX_REWRITE_HISTORY_CHARACTERS:200}
-      ingestion:
-        batch-size: ${APP_AI_RAG_INGESTION_BATCH_SIZE:10}
+      # RAG Business Indicators (app.rag.*) Switches
+      metrics-enabled: ${APP_AI_RAG_METRICS_ENABLED:true}
       rewrite:
         enabled: ${APP_AI_RAG_REWRITE_ENABLED:true}
       search:
-        short-query-max-length: ${APP_AI_RAG_SHORT_QUERY_MAX_LENGTH:4}
-        medium-query-max-length: ${APP_AI_RAG_MEDIUM_QUERY_MAX_LENGTH:12}
-        top-k-short: ${APP_AI_RAG_TOP_K_SHORT:5}
-        top-k-medium: ${APP_AI_RAG_TOP_K_MEDIUM:10}
-        top-k-long: ${APP_AI_RAG_TOP_K_LONG:15}
-        min-score-short: ${APP_AI_RAG_MIN_SCORE_SHORT:0.32}
+        # Double-track recall merge (rew Query with original Query), measuring the benefit by default closing
+        merge-original-query: ${APP_AI_RAG_MERGE_ORIGINAL_QUERY:false}
+        short-query-length: ${APP_AI_RAG_SHORT_QUERY_LENGTH:4}
+        topk-short: ${APP_AI_RAG_TOPK_SHORT:20}
+        topk-medium: ${APP_AI_RAG_TOPK_MEDIUM:12}
+        topk-long: ${APP_AI_RAG_TOPK_LONG:8}
+        min-score-short: ${APP_AI_RAG_MIN_SCORE_SHORT:0.18}
         min-score-default: ${APP_AI_RAG_MIN_SCORE_DEFAULT:0.28}
-        fallback-candidate-multiplier: ${APP_AI_RAG_FALLBACK_CANDIDATE_MULTIPLIER:3}
-  document-parsing:
-    max-extracted-characters: ${DOCUMENT_MAX_EXTRACTED_CHARACTERS:5242880}
-    sort-pdf-text-by-position: ${DOCUMENT_SORT_PDF_TEXT_BY_POSITION:true}
+      # Quantified Chunk policy (Spring AI 2.0 primary parameters only, no overlap; adjusted to need to be re-quantified)
+      vectorization:
+        splitter: ${APP_AI_RAG_VECTORIZATION_SPLITTER:token}
+        chunk-size: ${APP_AI_RAG_VECTORIZATION_CHUNK_SIZE:800}
+        min-chunk-size-chars: ${APP_AI_RAG_VECTORIZATION_MIN_CHUNK_SIZE_CHARS:350}
+        min-chunk-length-to-embed: ${APP_AI_RAG_VECTORIZATION_MIN_CHUNK_LENGTH_TO_EMBED:5}
+        max-num-chunks: ${APP_AI_RAG_VECTORIZATION_MAX_NUM_CHUNKS:10000}
+        keep-separator: ${APP_AI_RAG_VECTORIZATION_KEEP_SEPARATOR:true}
+        # Normal YAML scale with an inverted bar plus n; compatible with old double inverted slash
+        punctuation-marks: ${APP_AI_RAG_VECTORIZATION_PUNCTUATION_MARKS:.,?,!,\n,。,？,！,；}
+        strategy-version: ${APP_AI_RAG_VECTORIZATION_STRATEGY_VERSION:token-v2}
+
+  interview:
+    follow-up-count: ${APP_INTERVIEW_FOLLOW_UP_COUNT:1}
+    evaluation:
+      batch-size: ${APP_INTERVIEW_EVALUATION_BATCH_SIZE:8}
+      # Double-check with question-and-answer group after batch failure (shared extra budget call)
+      fallback-split-enabled: ${APP_INTERVIEW_EVALUATION_FALLBACK_SPLIT_ENABLED:true}
+      fallback-max-extra-calls: ${APP_INTERVIEW_EVALUATION_FALLBACK_MAX_EXTRA_CALLS:6}
+      fallback-min-groups: ${APP_INTERVIEW_EVALUATION_FALLBACK_MIN_GROUPS:2}
   resume:
-    max-file-size-bytes: ${RESUME_MAX_FILE_SIZE_BYTES:10485760}
+    upload-dir: ${java.io.tmpdir}/ai-interview/resumes
     allowed-types:
       - application/pdf
+      - application/msword
       - application/vnd.openxmlformats-officedocument.wordprocessingml.document
       - text/plain
-  knowledge-base:
-    max-file-size-bytes: ${KNOWLEDGE_BASE_MAX_FILE_SIZE_BYTES:52428800}
+
+  # Upload of knowledge base processed in synchronised in individual application cases, not replacing request frequency limits
+  knowledge-base-upload:
+    max-concurrent: ${APP_KNOWLEDGE_BASE_UPLOAD_MAX_CONCURRENT:4}
+
+  # RustFS (S3 Compatibility) Storage Configuration
+  storage:
+    endpoint: ${APP_STORAGE_ENDPOINT:http://localhost:9000}
+    access-key: ${APP_STORAGE_ACCESS_KEY:}
+    secret-key: ${APP_STORAGE_SECRET_KEY:}
+    bucket: ${APP_STORAGE_BUCKET:interview-guide}
+    region: ${APP_STORAGE_REGION:us-east-1}
+    api-call-timeout: ${APP_STORAGE_API_CALL_TIMEOUT:60s}
+    api-call-attempt-timeout: ${APP_STORAGE_API_CALL_ATTEMPT_TIMEOUT:20s}
+    auto-create-bucket: ${APP_STORAGE_AUTO_CREATE_BUCKET:true}
+
+  document-parse:
+    timeout: ${APP_DOCUMENT_PARSE_TIMEOUT:2m}
+    pool-size: ${APP_DOCUMENT_PARSE_POOL_SIZE:2}
+    queue-capacity: ${APP_DOCUMENT_PARSE_QUEUE_CAPACITY:20}
+
+  # Stalling Task Restoration Schedule (P1-07): the threshold for pending must be greater than normal queue time (consumers one-way)
+  async:
+    recovery:
+      vectorize:
+        enabled: ${APP_ASYNC_RECOVERY_VECTORIZE_ENABLED:true}
+        pending-threshold: ${APP_ASYNC_RECOVERY_VECTORIZE_PENDING_THRESHOLD:10m}
+        processing-threshold: ${APP_ASYNC_RECOVERY_VECTORIZE_PROCESSING_THRESHOLD:15m}
+        heartbeat-throttle: ${APP_ASYNC_RECOVERY_VECTORIZE_HEARTBEAT_THROTTLE:30s}
+        interval-ms: ${APP_ASYNC_RECOVERY_VECTORIZE_INTERVAL_MS:60000}
+        batch-size: ${APP_ASYNC_RECOVERY_VECTORIZE_BATCH_SIZE:10}
+        max-recovery-count: ${APP_ASYNC_RECOVERY_VECTORIZE_MAX_RECOVERY_COUNT:3}
+      resume-analyze:
+        enabled: ${APP_ASYNC_RECOVERY_RESUME_ENABLED:true}
+        pending-threshold: ${APP_ASYNC_RECOVERY_RESUME_PENDING_THRESHOLD:10m}
+        processing-threshold: ${APP_ASYNC_RECOVERY_RESUME_PROCESSING_THRESHOLD:15m}
+        heartbeat-throttle: ${APP_ASYNC_RECOVERY_RESUME_HEARTBEAT_THROTTLE:30s}
+        interval-ms: ${APP_ASYNC_RECOVERY_RESUME_INTERVAL_MS:60000}
+        batch-size: ${APP_ASYNC_RECOVERY_RESUME_BATCH_SIZE:10}
+        max-recovery-count: ${APP_ASYNC_RECOVERY_RESUME_MAX_RECOVERY_COUNT:3}
+
+  # CORS Configuration - React Frontend
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://localhost:80,http://127.0.0.1:5173,http://127.0.0.1:5174,http://127.0.0.1:80}
+
+  # Voice interview configuration
+  voice-interview:
+    tts-provider: ${APP_VOICE_TTS_PROVIDER:dashscope}
+    deepseek-voice: ${APP_VOICE_DEEPSEEK_VOICE:stella}
+    deepseek-api-key: ${PROVIDER_DEEPSEEK_API_KEY:}
+    # Context compression: Eabled=false is the only way to close (locally only);
+    # Runs the character hard budget regardless of mode when enabled=true (summary + recent history < = max-history-chars)
+    context-compression:
+      enabled: ${APP_VOICE_INTERVIEW_CONTEXT_COMPRESSION_ENABLED:true}
+      mode: ${APP_VOICE_INTERVIEW_CONTEXT_COMPRESSION_MODE:SUMMARY}
+      window-size: ${APP_VOICE_INTERVIEW_CONTEXT_COMPRESSION_WINDOW_SIZE:20}
+      summary-batch-size: ${APP_VOICE_INTERVIEW_CONTEXT_COMPRESSION_SUMMARY_BATCH_SIZE:10}
+      max-history-chars: ${APP_VOICE_INTERVIEW_CONTEXT_COMPRESSION_MAX_HISTORY_CHARS:12000}
+      max-summary-chars: ${APP_VOICE_INTERVIEW_CONTEXT_COMPRESSION_MAX_SUMMARY_CHARS:4000}
+
+    # Phase duration settings (minutes)
+    phase:
+      intro:
+        min-duration: ${APP_VOICE_INTERVIEW_PHASE_INTRO_MIN_DURATION:3}
+        suggested-duration: ${APP_VOICE_INTERVIEW_PHASE_INTRO_SUGGESTED_DURATION:5}
+        max-duration: ${APP_VOICE_INTERVIEW_PHASE_INTRO_MAX_DURATION:8}
+        min-questions: ${APP_VOICE_INTERVIEW_PHASE_INTRO_MIN_QUESTIONS:2}
+        max-questions: ${APP_VOICE_INTERVIEW_PHASE_INTRO_MAX_QUESTIONS:5}
+      tech:
+        min-duration: ${APP_VOICE_INTERVIEW_PHASE_TECH_MIN_DURATION:8}
+        suggested-duration: ${APP_VOICE_INTERVIEW_PHASE_TECH_SUGGESTED_DURATION:10}
+        max-duration: ${APP_VOICE_INTERVIEW_PHASE_TECH_MAX_DURATION:15}
+        min-questions: ${APP_VOICE_INTERVIEW_PHASE_TECH_MIN_QUESTIONS:3}
+        max-questions: ${APP_VOICE_INTERVIEW_PHASE_TECH_MAX_QUESTIONS:8}
+      project:
+        min-duration: ${APP_VOICE_INTERVIEW_PHASE_PROJECT_MIN_DURATION:8}
+        suggested-duration: ${APP_VOICE_INTERVIEW_PHASE_PROJECT_SUGGESTED_DURATION:10}
+        max-duration: ${APP_VOICE_INTERVIEW_PHASE_PROJECT_MAX_DURATION:15}
+        min-questions: ${APP_VOICE_INTERVIEW_PHASE_PROJECT_MIN_QUESTIONS:2}
+        max-questions: ${APP_VOICE_INTERVIEW_PHASE_PROJECT_MAX_QUESTIONS:5}
+      hr:
+        min-duration: ${APP_VOICE_INTERVIEW_PHASE_HR_MIN_DURATION:3}
+        suggested-duration: ${APP_VOICE_INTERVIEW_PHASE_HR_SUGGESTED_DURATION:5}
+        max-duration: ${APP_VOICE_INTERVIEW_PHASE_HR_MAX_DURATION:8}
+        min-questions: ${APP_VOICE_INTERVIEW_PHASE_HR_MIN_QUESTIONS:2}
+        max-questions: ${APP_VOICE_INTERVIEW_PHASE_HR_MAX_QUESTIONS:5}
+
+    # TTS configuration
+    tts:
+      default-voice: ${APP_VOICE_INTERVIEW_TTS_DEFAULT_VOICE:siyue}  # Sze-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-
+
+    # Qwen3 Realtime ASR Configuration
+    qwen:
+      asr:
+        url: ${APP_VOICE_ASR_URL:wss://dashscope.aliyuncs.com/api-ws/v1/realtime}
+        model: qwen3-asr-flash-realtime
+        api-key: ${APP_VOICE_ASR_API_KEY:${AI_BAILIAN_API_KEY:}}
+        language: ${APP_VOICE_ASR_LANGUAGE:en}
+        format: pcm
+        sample-rate: 16000
+        enable-turn-detection: true
+        turn-detection-type: server_vad
+        turn-detection-threshold: 0.0
+        # How long does silence end; Chinese interview is usually suspended 2-3s, set 2000 to avoid middle-line paragraph
+        turn-detection-silence-duration-ms: ${APP_VOICE_ASR_SILENCE_MS:2000}
+
+      # Qwen TTS Realtime Configuration (WebSocket-based)
+      # Sound List Document:https://help.aliyun.com/zh/model-studio/qwen-tts-realtime
+      tts:
+        url: ${APP_VOICE_TTS_URL:}
+        model: qwen3-tts-flash-realtime
+        api-key: ${APP_VOICE_TTS_API_KEY:${AI_BAILIAN_API_KEY:}}
+        voice: Cherry
+        format: pcm
+        sample-rate: 24000
+        mode: commit
+        language-type: ${APP_VOICE_TTS_LANGUAGE:English}
+        speech-rate: 1.0
+        volume: 60
+
+    # How long does the interviewer's response (ms) have to be triggered after a small STT is finalized by the user; the VAD silence threshold is needed to ensure that the user can cancel the partials when he/she continues to speak?
+    user-utterance-debounce-ms: ${APP_VOICE_USER_UTTERANCE_DEBOUNCE_MS:2500}
+    # Trigger the minimum silent length (ms) required before submission, starting with the last STT activity (including partial)
+    min-silence-before-commit-ms: ${APP_VOICE_MIN_SILENCE_BEFORE_COMMIT_MS:2500}
+    # Do not submit the contents when they are shorter, wait to continue (number of characters)
+    min-commit-chars: ${APP_VOICE_MIN_COMMIT_CHARS:20}
+    # Maximum time (ms) awaiting user to continue with the replenishment, mandatory submission after timeout
+    max-wait-for-continuation-ms: ${APP_VOICE_MAX_WAIT_FOR_CONTINUATION_MS:7000}
+    # Maximum length of response (character) for single-wheel interviewer for voice interview
+    ai-question-max-chars: ${APP_VOICE_AI_QUESTION_MAX_CHARS:120}
+    # Whether to push voice by text-side synthesis; the first sound after opening does not wait for the full response to be generated
+    chunked-audio-enabled: ${APP_VOICE_CHUNKED_AUDIO_ENABLED:true}
+    # Single TTS synthesis timeout to avoid a single sentence being stuck to the full play
+    tts-timeout-seconds: ${APP_VOICE_TTS_TIMEOUT_SECONDS:8}
+    # TTS WebSocket build timeout; must be smaller than a single synthesis timeout to avoid a permanent waiting after SDK failed to shake hands
+    tts-connect-timeout-seconds: ${APP_VOICE_TTS_CONNECT_TIMEOUT_SECONDS:5}
+    # Single Sessions and TTS caps, control first voice speed and service connection pressure
+    max-concurrent-tts-per-session: ${APP_VOICE_MAX_CONCURRENT_TTS_PER_SESSION:3}
+    # Whether to start with the preheat audio cache at application start; default closes to avoid creating cloud TTS calls at startup
+    opening-audio-warmup-enabled: ${APP_VOICE_OPENING_AUDIO_WARMUP_ENABLED:false}
+
+    # Rate limiting
+    rate-limit:
+      max-per-session: ${APP_VOICE_INTERVIEW_RATE_LIMIT_MAX_PER_SESSION:10}  # messages per second
+      max-per-ip: ${APP_VOICE_INTERVIEW_RATE_LIMIT_MAX_PER_IP:3}  # interviews per hour
+      max-concurrent: ${APP_VOICE_INTERVIEW_RATE_LIMIT_MAX_CONCURRENT:50}  # global concurrent interviews
+
+    # Audio specifications
+    audio:
+      codec: ${APP_VOICE_INTERVIEW_AUDIO_CODEC:opus}
+      sample-rate: ${APP_VOICE_INTERVIEW_AUDIO_SAMPLE_RATE:16000}
+      bit-rate: ${APP_VOICE_INTERVIEW_AUDIO_BIT_RATE:24000}
+      channels: ${APP_VOICE_INTERVIEW_AUDIO_CHANNELS:1}
+      chunk-duration: ${APP_VOICE_INTERVIEW_AUDIO_CHUNK_DURATION:2000}  # 2 seconds
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true

@@ -1,19 +1,13 @@
 package interview.guide.modules.resume.model;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
 
-
+/**
+ * Results of curriculum vitae evaluation
+ * Resume Analysis Entity
+ */
 @Entity
 @Table(name = "resume_analyses")
 public class ResumeAnalysisEntity {
@@ -22,27 +16,34 @@ public class ResumeAnalysisEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Associated curriculum vitae
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "resume_id", nullable = false)
     private ResumeEntity resume;
 
+    // Total score (0-100)
     private Integer overallScore;
 
-    private Integer contentScore;
-    private Integer structureScore;
-    private Integer skillMatchScore;
-    private Integer expressionScore;
-    private Integer projectScore;
+    // Ratings per dimension
+    private Integer contentScore;      // Content integrity (0-25)
+    private Integer structureScore;    // Structure clarity (0-20)
+    private Integer skillMatchScore;   // Skills Match (0-25)
+    private Integer expressionScore;   // Expression of professionalism (0-15)
+    private Integer projectScore;      // Project experience (0-15)
 
+    // Summary of curricula vitae
     @Column(columnDefinition = "TEXT")
     private String summary;
 
+    // Accomplishment List (JSON format)
     @Column(columnDefinition = "TEXT")
     private String strengthsJson;
 
+    // Recommended List for Improvement (JSON format)
     @Column(columnDefinition = "TEXT")
     private String suggestionsJson;
 
+    // Evaluation time
     @Column(nullable = false)
     private LocalDateTime analyzedAt;
 
@@ -51,6 +52,7 @@ public class ResumeAnalysisEntity {
         analyzedAt = LocalDateTime.now();
     }
 
+    // Getters and Setters
     public Long getId() {
         return id;
     }

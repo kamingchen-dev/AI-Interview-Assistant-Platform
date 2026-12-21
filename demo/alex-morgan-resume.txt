@@ -1,0 +1,19 @@
+Alex Morgan
+Software Engineering Student
+alex.morgan@example.com
+
+EDUCATION
+BSc in Software Engineering, Example University
+Coursework: data structures, databases, operating systems
+
+PROJECTS
+Campus Equipment Checkout
+- Built Spring Boot endpoints for equipment search, reservations and returns.
+- Used a transaction and a database constraint to reject overlapping reservations.
+- Added tests for returns, duplicate reservations and unavailable equipment.
+- Documented the API in OpenAPI and created sample requests for teammates.
+
+TECHNICAL SKILLS
+Java, Spring Boot, SQL, PostgreSQL, Git, JUnit
+
+This is a fictional resume for local demonstrations.

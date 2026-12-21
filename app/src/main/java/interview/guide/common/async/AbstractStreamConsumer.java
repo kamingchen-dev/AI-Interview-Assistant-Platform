@@ -1,6 +1,7 @@
 package interview.guide.common.async;
 
 import interview.guide.common.constant.AsyncTaskStreamConstants;
+import interview.guide.common.log.ErrorLogSanitizer;
 import interview.guide.infrastructure.redis.RedisService;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -19,14 +20,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public abstract class AbstractStreamConsumer<T> {
 
     private final RedisService redisService;
-    private final RedisStreamProperties streamProperties;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private ExecutorService executorService;
     private String consumerName;
 
-    protected AbstractStreamConsumer(RedisService redisService, RedisStreamProperties streamProperties) {
+    protected AbstractStreamConsumer(RedisService redisService) {
         this.redisService = redisService;
-        this.streamProperties = streamProperties;
     }
 
     @PostConstruct
@@ -78,10 +77,10 @@ public abstract class AbstractStreamConsumer<T> {
                     streamKey(),
                     groupName(),
                     consumerName,
-                    streamProperties.getBatchSize(),
-                    streamProperties.getPollIntervalMs(),
-                    streamProperties.getPendingIdleTimeoutMs(),
-                    streamProperties.getPendingClaimBatchSize(),
+                    AsyncTaskStreamConstants.BATCH_SIZE,
+                    AsyncTaskStreamConstants.POLL_INTERVAL_MS,
+                    AsyncTaskStreamConstants.PENDING_IDLE_TIMEOUT_MS,
+                    AsyncTaskStreamConstants.PENDING_CLAIM_BATCH_SIZE,
                     this::processMessage
                 );
             } catch (Exception e) {
@@ -121,18 +120,23 @@ public abstract class AbstractStreamConsumer<T> {
                 log.info("{} task skipped: {}", taskDisplayName(), payloadIdentifier(payload));
                 return;
             }
-            markProcessing(payload);
+            if (!tryMarkProcessing(payload)) {
+                ackMessage(messageId);
+                log.info("{} task was not claimed: {}", taskDisplayName(), payloadIdentifier(payload));
+                return;
+            }
             processBusiness(payload);
             markCompleted(payload);
             ackMessage(messageId);
             log.info("{} task completed: {}", taskDisplayName(), payloadIdentifier(payload));
         } catch (Exception e) {
-            log.error("{} task failed: {}", taskDisplayName(), payloadIdentifier(payload), e);
-            if (retryCount < streamProperties.getMaxRetries()) {
+            log.error("{} task failed: {}, error={}", taskDisplayName(), payloadIdentifier(payload),
+                ErrorLogSanitizer.summarize(e), ErrorLogSanitizer.forLogging(e));
+            if (retryCount < AsyncTaskStreamConstants.MAX_RETRY_COUNT) {
                 retryMessage(payload, retryCount + 1);
             } else {
                 markFailed(payload, truncateError(
-                    taskDisplayName() + " failed after retry " + retryCount + ": " + e.getMessage()
+                    taskDisplayName() + " failed after retry " + retryCount
                 ));
             }
             ackMessage(messageId);
@@ -154,8 +158,7 @@ public abstract class AbstractStreamConsumer<T> {
         if (error == null) {
             return null;
         }
-        int limit = streamProperties.getMaxErrorCharacters();
-        return error.length() > limit ? error.substring(0, limit) : error;
+        return error.length() > 500 ? error.substring(0, 500) : error;
     }
 
     private void ackMessage(StreamMessageId messageId) {
@@ -168,10 +171,6 @@ public abstract class AbstractStreamConsumer<T> {
 
     protected RedisService redisService() {
         return redisService;
-    }
-
-    protected RedisStreamProperties streamProperties() {
-        return streamProperties;
     }
 
     protected abstract String taskDisplayName();
@@ -193,6 +192,14 @@ public abstract class AbstractStreamConsumer<T> {
     }
 
     protected abstract void markProcessing(T payload);
+
+    /**
+     * Try to get a task. By default, keep the original consumer state updated.
+     */
+    protected boolean tryMarkProcessing(T payload) {
+        markProcessing(payload);
+        return true;
+    }
 
     protected abstract void processBusiness(T payload);
 

@@ -6,38 +6,52 @@ import jakarta.validation.constraints.NotEmpty;
 import java.time.LocalDateTime;
 import java.util.List;
 
-
+/**
+ * RAG chat-related DTO
+ */
 public class RagChatDTO {
 
+    // == sync, corrected by elderman == ==========
 
-
+    /**
+     * Create Session Request
+     */
     public record CreateSessionRequest(
-        @NotEmpty(message = "至少选择一个知识库")
+        @NotEmpty(message = "Select at least one knowledge base")
         List<Long> knowledgeBaseIds,
 
-        String title
+        String title  // Optional, created automatically with empty
     ) {}
 
-
+    /**
+     * Sending Request
+     */
     public record SendMessageRequest(
-        @NotBlank(message = "问题不能为空")
+        @NotBlank(message = "The problem is not empty.")
         String question
     ) {}
 
-
+    /**
+     * Update Title Request
+     */
     public record UpdateTitleRequest(
-        @NotBlank(message = "标题不能为空")
+        @NotBlank(message = "Title cannot be empty")
         String title
     ) {}
 
-
+    /**
+     * Update knowledge base request
+     */
     public record UpdateKnowledgeBasesRequest(
-        @NotEmpty(message = "至少选择一个知识库")
+        @NotEmpty(message = "Select at least one knowledge base")
         List<Long> knowledgeBaseIds
     ) {}
 
+    // == sync, corrected by elderman == ==========
 
-
+    /**
+     * Basics of Sessions
+     */
     public record SessionDTO(
         Long id,
         String title,
@@ -45,7 +59,9 @@ public class RagChatDTO {
         LocalDateTime createdAt
     ) {}
 
-
+    /**
+     * Session List Item
+     */
     public record SessionListItemDTO(
         Long id,
         String title,
@@ -55,7 +71,9 @@ public class RagChatDTO {
         Boolean isPinned
     ) {}
 
-
+    /**
+     * Session details (including messages)
+     */
     public record SessionDetailDTO(
         Long id,
         String title,
@@ -65,7 +83,9 @@ public class RagChatDTO {
         LocalDateTime updatedAt
     ) {}
 
-
+    /**
+     * Message DTO
+     */
     public record MessageDTO(
         Long id,
         String type,  // "user" | "assistant"

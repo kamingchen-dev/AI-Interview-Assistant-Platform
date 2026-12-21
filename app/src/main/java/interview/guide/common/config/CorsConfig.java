@@ -9,7 +9,9 @@ import org.springframework.web.filter.CorsFilter;
 import java.util.Arrays;
 import java.util.List;
 
-
+/**
+ * CORS Cross Field Configuration
+ */
 @Configuration
 public class CorsConfig {
 

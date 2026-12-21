@@ -1,11 +1,15 @@
 package interview.guide.common.constant;
 
-
+/**
+ * Universal Constant Definition
+ */
 public final class CommonConstants {
 
     private CommonConstants() {}
 
-
+    /**
+     * Status Code
+     */
     public static final class StatusCode {
         public static final int SUCCESS = 200;
         public static final int BAD_REQUEST = 400;
@@ -17,7 +21,9 @@ public final class CommonConstants {
         private StatusCode() {}
     }
 
-
+    /**
+     * Page Break Default
+     */
     public static final class Pagination {
         public static final int DEFAULT_PAGE = 1;
         public static final int DEFAULT_SIZE = 20;
@@ -26,7 +32,9 @@ public final class CommonConstants {
         private Pagination() {}
     }
 
-
+    /**
+     * Default for Interview
+     */
     public static final class InterviewDefaults {
         public static final String SKILL_ID = "java-backend";
         public static final String DIFFICULTY = "mid";

@@ -1,0 +1,10 @@
+/** Use the same access as REST API to avoid using the server 's localhost address as the browser address. */
+export function buildVoiceWebSocketUrl(sessionId: number, apiBaseUrl: string, pageUrl: string): string {
+  const apiUrl = new URL(apiBaseUrl || '/', pageUrl);
+  const socketUrl = new URL(apiUrl);
+  socketUrl.pathname = `${apiUrl.pathname.replace(/\/+$/, '')}/ws/voice-interview/${sessionId}`;
+  socketUrl.search = '';
+  socketUrl.hash = '';
+  socketUrl.protocol = apiUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+  return socketUrl.toString();
+}

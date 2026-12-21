@@ -63,6 +63,7 @@ Thumbs.db
 docs/
 *.md
 !README.md
+!app/src/main/resources/skills/**/*.md
 
 # Docker (avoid recursive context)
 docker-compose*.yml

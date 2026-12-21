@@ -4,7 +4,9 @@ import interview.guide.common.model.AsyncTaskStatus;
 
 import java.time.LocalDateTime;
 
-
+/**
+ * DTO List Item
+ */
 public record ResumeListItemDTO(
     Long id,
     String filename,
@@ -13,6 +15,7 @@ public record ResumeListItemDTO(
     Integer accessCount,
     Integer latestScore,
     LocalDateTime lastAnalyzedAt,
+    Integer interviewCount,
     AsyncTaskStatus analyzeStatus,
     String analyzeError
 ) {}

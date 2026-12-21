@@ -1,0 +1,37 @@
+displayName: "Algorithms and Data Structures"
+display:
+  icon: 🧮
+  gradient: from-purple-500 to-pink-500
+  iconBg: bg-purple-100 dark:bg-purple-900/30
+  iconColor: text-purple-600 dark:text-purple-400
+categories:
+  - key: ARRAY_LINKEDLIST
+    label: "Array/chain table"
+    priority: CORE
+    ref: algorithm-data-structures.md
+    shared: true
+  - key: HASH_HEAP_QUEUE
+    label: "Hashi/Stock/Stock/Team"
+    priority: CORE
+    ref: algorithm-data-structures.md
+    shared: true
+  - key: TREE_GRAPH
+    label: "Tree/Figure"
+    priority: CORE
+    ref: algorithm-data-structures.md
+    shared: true
+  - key: DP
+    label: "Dynamic planning"
+    priority: CORE
+    ref: algorithm-data-structures.md
+    shared: true
+  - key: GREEDY_BACKTRACK
+    label: "Greed/Retroactivity"
+    priority: NORMAL
+    ref: algorithm-data-structures.md
+    shared: true
+  - key: DESIGN
+    label: "Design"
+    priority: NORMAL
+    ref: algorithm-data-structures.md
+    shared: true

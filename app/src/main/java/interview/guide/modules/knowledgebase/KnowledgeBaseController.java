@@ -15,7 +15,9 @@ import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,14 +29,18 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import reactor.core.publisher.Flux;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-
+/**
+ * Knowledge Base controller
+ */
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@Tag(name = "知识库管理", description = "知识库上传、下载、查询、分类与向量化")
+@Tag(name = "Knowledge Base", description = "Knowledge base uploads, downloads, queries, classifications and quantifications")
 public class KnowledgeBaseController {
 
     private final KnowledgeBaseUploadService uploadService;
@@ -42,7 +48,9 @@ public class KnowledgeBaseController {
     private final KnowledgeBaseListService listService;
     private final KnowledgeBaseDeleteService deleteService;
 
-
+    /**
+     * Get a list of all knowledge bases
+     */
     @GetMapping("/api/knowledgebase/list")
     public Result<List<KnowledgeBaseListItemDTO>> getAllKnowledgeBases(
             @RequestParam(value = "sortBy", required = false) String sortBy,
@@ -53,29 +61,35 @@ public class KnowledgeBaseController {
             try {
                 status = VectorStatus.valueOf(vectorStatus.toUpperCase());
             } catch (IllegalArgumentException e) {
-                return Result.error("无效的向量化状态: " + vectorStatus);
+                return Result.error("Invalid Quantified Status: " + vectorStatus);
             }
         }
 
         return Result.success(listService.listKnowledgeBases(status, sortBy));
     }
 
-
+    /**
+     * Access to knowledge base details
+     */
     @GetMapping("/api/knowledgebase/{id}")
     public Result<KnowledgeBaseListItemDTO> getKnowledgeBase(@PathVariable Long id) {
         return listService.getKnowledgeBase(id)
                 .map(Result::success)
-                .orElse(Result.error("知识库不存在"));
+                .orElse(Result.error("Knowledge base does not exist"));
     }
 
-
+    /**
+     * Remove knowledge base
+     */
     @DeleteMapping("/api/knowledgebase/{id}")
     public Result<Void> deleteKnowledgeBase(@PathVariable Long id) {
         deleteService.deleteKnowledgeBase(id);
         return Result.success(null);
     }
 
-
+    /**
+     * Questions based on the knowledge base (support to the multi-knowledge base)
+     */
     @PostMapping("/api/knowledgebase/query")
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 10)
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 10)
@@ -83,44 +97,59 @@ public class KnowledgeBaseController {
         return Result.success(queryService.queryKnowledgeBase(request));
     }
 
-
+    /**
+     * Questions based on the knowledge base (flow SSE, in support of multi-knowledge base)
+     */
     @PostMapping(value = "/api/knowledgebase/query/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 5)
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 5)
     public Flux<String> queryKnowledgeBaseStream(@Valid @RequestBody QueryRequest request) {
-        log.debug("收到知识库流式查询请求: kbIds={}, question={}, 线程: {} (虚拟线程: {})",
-            request.knowledgeBaseIds(), request.question(), Thread.currentThread(), Thread.currentThread().isVirtual());
+        log.debug("Received knowledge base current query request: kbIDs={}, questionLength={}, thread: {} (virtual threads: {})",
+            request.knowledgeBaseIds(), request.question().length(), Thread.currentThread(),
+            Thread.currentThread().isVirtual());
         return queryService.answerQuestionStream(request.knowledgeBaseIds(), request.question());
     }
 
+    // == sync, corrected by elderman == ==========
 
-
+    /**
+     * Get All Classes
+     */
     @GetMapping("/api/knowledgebase/categories")
     public Result<List<String>> getAllCategories() {
         return Result.success(listService.getAllCategories());
     }
 
-
+    /**
+     * List of knowledge bases by category
+     */
     @GetMapping("/api/knowledgebase/category/{category}")
     public Result<List<KnowledgeBaseListItemDTO>> getByCategory(@PathVariable String category) {
         return Result.success(listService.listByCategory(category));
     }
 
-
+    /**
+     * Access to unclassified knowledge base
+     */
     @GetMapping("/api/knowledgebase/uncategorized")
     public Result<List<KnowledgeBaseListItemDTO>> getUncategorized() {
         return Result.success(listService.listByCategory(null));
     }
 
-
+    /**
+     * Update knowledge base classification
+     */
     @PutMapping("/api/knowledgebase/{id}/category")
     public Result<Void> updateCategory(@PathVariable Long id, @RequestBody Map<String, String> body) {
         listService.updateCategory(id, body.get("category"));
         return Result.success(null);
     }
 
+    // == sync, corrected by elderman == ==========
 
-
+    /**
+     * Uploading knowledge base files
+     */
     @PostMapping(value = "/api/knowledgebase/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 3)
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 3)
@@ -131,22 +160,53 @@ public class KnowledgeBaseController {
         return Result.success(uploadService.uploadKnowledgeBase(file, name, category));
     }
 
+    /**
+     * Download knowledge base files
+     */
+    @GetMapping("/api/knowledgebase/{id}/download")
+    public ResponseEntity<byte[]> downloadKnowledgeBase(@PathVariable Long id) {
+        var entity = listService.getEntityForDownload(id);
+        byte[] fileContent = listService.downloadFile(id);
 
+        String filename = entity.getOriginalFilename();
+        String encodedFilename = URLEncoder.encode(filename, StandardCharsets.UTF_8)
+                .replaceAll("\\+", "%20");
 
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + encodedFilename + "\"; filename*=UTF-8''" + encodedFilename)
+                .header(HttpHeaders.CONTENT_TYPE,
+                        entity.getContentType() != null ? entity.getContentType()
+                                : MediaType.APPLICATION_OCTET_STREAM_VALUE)
+                .body(fileContent);
+    }
+
+    // == sync, corrected by elderman == ==========
+
+    /**
+     * Search knowledge base
+     */
     @GetMapping("/api/knowledgebase/search")
     public Result<List<KnowledgeBaseListItemDTO>> search(@RequestParam("keyword") String keyword) {
         return Result.success(listService.search(keyword));
     }
 
+    // == sync, corrected by elderman == ==========
 
-
+    /**
+     * Access to knowledge base statistical information
+     */
     @GetMapping("/api/knowledgebase/stats")
     public Result<KnowledgeBaseStatsDTO> getStatistics() {
         return Result.success(listService.getStatistics());
     }
 
+    // == sync, corrected by elderman == @elder_man ==========
 
-
+    /**
+     * Redirect to quantitative knowledge base (manual retry)
+     * For retrying after Quantifying Failed
+     */
     @PostMapping("/api/knowledgebase/{id}/revectorize")
     @RateLimit(dimension = RateLimit.Dimension.GLOBAL, count = 2)
     @RateLimit(dimension = RateLimit.Dimension.IP, count = 2)

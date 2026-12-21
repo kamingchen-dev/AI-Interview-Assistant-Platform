@@ -1,24 +1,6 @@
 package interview.guide.modules.knowledgebase.model;
 
-import jakarta.persistence.CascadeType;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Index;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.JoinTable;
-import jakarta.persistence.ManyToMany;
-import jakarta.persistence.OneToMany;
-import jakarta.persistence.OrderBy;
-import jakarta.persistence.PostLoad;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -29,7 +11,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-
+/**
+ * RAG Chat Entity
+ * A session can connect to multiple knowledge bases with multiple messages
+ */
 @Entity
 @Table(name = "rag_chat_sessions", indexes = {
     @Index(name = "idx_rag_session_updated", columnList = "updatedAt")
@@ -43,16 +28,22 @@ public class RagChatSessionEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-
+    /**
+     * Session title (auto-generated or user-defined)
+     */
     @Column(nullable = false)
     private String title;
 
-
+    /**
+     * Session Status
+     */
     @Enumerated(EnumType.STRING)
     @Column(length = 20)
     private SessionStatus status = SessionStatus.ACTIVE;
 
-
+    /**
+     * Multi-to-multiple: knowledge base on session-related linkages
+     */
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
         name = "rag_session_knowledge_bases",
@@ -61,28 +52,38 @@ public class RagChatSessionEntity {
     )
     private Set<KnowledgeBaseEntity> knowledgeBases = new HashSet<>();
 
-
+    /**
+     * Couple of messages: message list for session
+     */
     @OneToMany(mappedBy = "session", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("messageOrder ASC")
     private List<RagChatMessageEntity> messages = new ArrayList<>();
 
-
+    /**
+     * Created
+     */
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-
+    /**
+     * Update Time (last Message Time)
+     */
     private LocalDateTime updatedAt;
 
-
+    /**
+     * Number of messages (redundant fields, easy to query)
+     */
     private Integer messageCount = 0;
 
-
+    /**
+     * Whether to top or not
+     */
     @Column(columnDefinition = "boolean default false")
     private Boolean isPinned = false;
 
     public enum SessionStatus {
-        ACTIVE,
-        ARCHIVED
+        ACTIVE,    // Active Session
+        ARCHIVED   // Archived
     }
 
     @PrePersist
@@ -98,12 +99,15 @@ public class RagChatSessionEntity {
 
     @PostLoad
     protected void onLoad() {
+        // Ensure that isPinned fields are always worth (compatible with old data)
         if (isPinned == null) {
             isPinned = false;
         }
     }
 
-
+    /**
+     * Easy: Add Message
+     */
     public void addMessage(RagChatMessageEntity message) {
         messages.add(message);
         message.setSession(this);
@@ -111,7 +115,9 @@ public class RagChatSessionEntity {
         updatedAt = LocalDateTime.now();
     }
 
-
+    /**
+     * Easy access: Acquiring the database ID list
+     */
     public List<Long> getKnowledgeBaseIds() {
         return knowledgeBases.stream()
             .map(KnowledgeBaseEntity::getId)

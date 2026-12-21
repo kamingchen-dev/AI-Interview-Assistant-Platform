@@ -1,21 +1,23 @@
 package interview.guide.common.async;
 
 import interview.guide.common.constant.AsyncTaskStreamConstants;
+import interview.guide.common.log.ErrorLogSanitizer;
 import interview.guide.infrastructure.redis.RedisService;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
 
-
+/**
+ * Redis Stream Producer Template Foundation.
+ * Unanimously send the skeleton with failed processing logic.
+ */
 @Slf4j
 public abstract class AbstractStreamProducer<T> {
 
     private final RedisService redisService;
-    private final RedisStreamProperties streamProperties;
 
-    protected AbstractStreamProducer(RedisService redisService, RedisStreamProperties streamProperties) {
+    protected AbstractStreamProducer(RedisService redisService) {
         this.redisService = redisService;
-        this.streamProperties = streamProperties;
     }
 
     protected boolean sendTask(T payload) {
@@ -23,15 +25,16 @@ public abstract class AbstractStreamProducer<T> {
             String messageId = redisService.streamAdd(
                 streamKey(),
                 buildMessage(payload),
-                streamProperties.getMaxLength()
+                AsyncTaskStreamConstants.STREAM_MAX_LEN
             );
-            log.info("{}任务已发送到Stream: {}, messageId={}",
+            log.info("{}_Other Organiser: {}, messageId={}",
                 taskDisplayName(), payloadIdentifier(payload), messageId);
             return true;
         } catch (Exception e) {
-            log.error("发送{}任务失败: {}, error={}",
-                taskDisplayName(), payloadIdentifier(payload), e.getMessage(), e);
-            onSendFailed(payload, "任务入队失败: " + e.getMessage());
+            log.error("Send{}_Other Organiser: {}, error={}",
+                taskDisplayName(), payloadIdentifier(payload), ErrorLogSanitizer.summarize(e),
+                ErrorLogSanitizer.forLogging(e));
+            onSendFailed(payload, "Mission failed.");
             return false;
         }
     }
@@ -40,8 +43,7 @@ public abstract class AbstractStreamProducer<T> {
         if (error == null) {
             return null;
         }
-        int limit = streamProperties.getMaxErrorCharacters();
-        return error.length() > limit ? error.substring(0, limit) : error;
+        return error.length() > 500 ? error.substring(0, 500) : error;
     }
 
     protected abstract String taskDisplayName();

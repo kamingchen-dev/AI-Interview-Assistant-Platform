@@ -1,0 +1,38 @@
+displayName: "System Design"
+display:
+  icon: 🏗️
+  gradient: from-amber-500 to-orange-500
+  iconBg: bg-amber-100 dark:bg-amber-900/30
+  iconColor: text-amber-600 dark:text-amber-400
+categories:
+  - key: HIGH_AVAILABILITY
+    label: "High Available"
+    priority: CORE
+    ref: high-availability.md
+    shared: true
+  - key: DISTRIBUTED
+    label: "Distribution"
+    priority: CORE
+    ref: distributed.md
+    shared: true
+  - key: SYSTEM_DESIGN_SCENARIO
+    label: "System design/scenario"
+    priority: CORE
+    ref: system-design-scenarios.md
+    shared: true
+  - key: CACHE
+    label: "Cache"
+    priority: NORMAL
+    ref: redis.md
+    shared: true
+  - key: DESIGN_PATTERN
+    label: "Design Mode"
+    priority: NORMAL
+    ref: design-pattern.md
+    shared: true
+  - key: MQ
+    label: "Message Queue"
+    priority: NORMAL
+  - key: DB_DESIGN
+    label: "Database design"
+    priority: NORMAL

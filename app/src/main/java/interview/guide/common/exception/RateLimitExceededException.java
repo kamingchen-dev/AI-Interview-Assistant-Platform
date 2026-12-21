@@ -1,6 +1,9 @@
 package interview.guide.common.exception;
 
-
+/**
+ * The current is abnormal.
+ * Throw this anomaly when the request exceeds the limit flow threshold
+ */
 public class RateLimitExceededException extends BusinessException {
 
     public RateLimitExceededException() {

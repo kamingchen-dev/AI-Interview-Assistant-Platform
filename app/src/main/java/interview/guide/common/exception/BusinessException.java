@@ -2,7 +2,9 @@ package interview.guide.common.exception;
 
 import lombok.Getter;
 
-
+/**
+ * Unusual business
+ */
 @Getter
 public class BusinessException extends RuntimeException {
 
@@ -10,15 +12,11 @@ public class BusinessException extends RuntimeException {
     private final String message;
 
     public BusinessException(ErrorCode errorCode) {
-        super(errorCode.getMessage());
-        this.code = errorCode.getCode();
-        this.message = errorCode.getMessage();
+        this(errorCode, errorCode.getMessage(), null);
     }
 
     public BusinessException(ErrorCode errorCode, String message) {
-        super(message);
-        this.code = errorCode.getCode();
-        this.message = message;
+        this(errorCode, message, null);
     }
 
     public BusinessException(Integer code, String message) {
@@ -28,9 +26,7 @@ public class BusinessException extends RuntimeException {
     }
 
     public BusinessException(String message) {
-        super(message);
-        this.code = ErrorCode.INTERNAL_ERROR.getCode();
-        this.message = message;
+        this(ErrorCode.INTERNAL_ERROR.getCode(), message);
     }
 
     public BusinessException(String message, Throwable cause) {

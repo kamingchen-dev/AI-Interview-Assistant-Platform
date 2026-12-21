@@ -1,7 +1,6 @@
 package interview.guide.modules.knowledgebase.listener;
 
 import interview.guide.common.async.AbstractStreamProducer;
-import interview.guide.common.async.RedisStreamProperties;
 import interview.guide.common.constant.AsyncTaskStreamConstants;
 import interview.guide.infrastructure.redis.RedisService;
 import interview.guide.modules.knowledgebase.model.VectorStatus;
@@ -11,7 +10,10 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
-
+/**
+ * To producers of quantitative tasks
+ * Send Quantified Tasks to Redis Stream
+ */
 @Slf4j
 @Component
 public class VectorizeStreamProducer extends AbstractStreamProducer<VectorizeStreamProducer.VectorizeTaskPayload> {
@@ -20,23 +22,23 @@ public class VectorizeStreamProducer extends AbstractStreamProducer<VectorizeStr
 
     record VectorizeTaskPayload(Long kbId) {}
 
-    public VectorizeStreamProducer(
-        RedisService redisService,
-        RedisStreamProperties streamProperties,
-        KnowledgeBaseRepository knowledgeBaseRepository
-    ) {
-        super(redisService, streamProperties);
+    public VectorizeStreamProducer(RedisService redisService, KnowledgeBaseRepository knowledgeBaseRepository) {
+        super(redisService);
         this.knowledgeBaseRepository = knowledgeBaseRepository;
     }
 
-
+    /**
+     * Send to Quantified Task to Redis Stream
+     *
+     * @param kbId Knowledge base ID
+     */
     public boolean sendVectorizeTask(Long kbId) {
         return sendTask(new VectorizeTaskPayload(kbId));
     }
 
     @Override
     protected String taskDisplayName() {
-        return "向量化";
+        return "Indexing";
     }
 
     @Override
@@ -59,14 +61,8 @@ public class VectorizeStreamProducer extends AbstractStreamProducer<VectorizeStr
 
     @Override
     protected void onSendFailed(VectorizeTaskPayload payload, String error) {
-        updateVectorStatus(payload.kbId(), VectorStatus.FAILED, truncateError(error));
-    }
-
-
-    private void updateVectorStatus(Long kbId, VectorStatus status, String error) {
-        knowledgeBaseRepository.findById(kbId).ifPresent(kb -> {
-            kb.updateVectorizationStatus(status, error);
-            knowledgeBaseRepository.save(kb);
-        });
+        // Conditional update: do not overwrite the end state that has been rewritten by another path (e. g. COMPLETED)
+        knowledgeBaseRepository.failVectorIfPending(
+            payload.kbId(), truncateError(error), java.time.LocalDateTime.now());
     }
 }

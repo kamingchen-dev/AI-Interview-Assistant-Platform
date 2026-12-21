@@ -1,0 +1,40 @@
+displayName: "Test Engineering"
+display:
+  icon: "Check"
+  gradient: from-emerald-500 to-teal-500
+  iconBg: bg-emerald-100 dark:bg-emerald-900/30
+  iconColor: text-emerald-600 dark:text-emerald-400
+categories:
+  - key: TESTING_BASIC
+    label: "Test Foundation"
+    priority: CORE
+    ref: test-development.md
+    shared: true
+  - key: TEST_CASE_DESIGN
+    label: "Design with Case"
+    priority: CORE
+    ref: test-development.md
+    shared: true
+  - key: AUTOMATION
+    label: "Automation testing"
+    priority: CORE
+    ref: test-development.md
+    shared: true
+  - key: PERFORMANCE_SECURITY
+    label: "Performance and safety tests"
+    priority: CORE
+    ref: test-development.md
+    shared: true
+  - key: API_TESTING
+    label: "API Test"
+    priority: NORMAL
+    ref: test-development.md
+    shared: true
+  - key: WEB_MOBILE_TESTING
+    label: "Web/Moveend Test"
+    priority: NORMAL
+    ref: test-development.md
+    shared: true
+  - key: PROJECT
+    label: "Project Experience"
+    priority: ALWAYS_ONE

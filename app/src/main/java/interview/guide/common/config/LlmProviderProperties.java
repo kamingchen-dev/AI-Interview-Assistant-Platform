@@ -16,12 +16,16 @@ public class LlmProviderProperties {
     private Integer embeddingDimensions = 1024;
     private Map<String, ProviderConfig> providers;
     private AdvisorConfig advisors = new AdvisorConfig();
+    private String configYamlPath;
+    private String configEnvPath;
+    private SecurityConfig security = new SecurityConfig();
 
     @Data
     public static class ProviderConfig {
         private String baseUrl;
         private String apiKey;
         private String model;
+        private List<String> alternativeModels = List.of();
         private String embeddingModel;
         private Integer embeddingDimensions;
         private Boolean supportsEmbedding;
@@ -29,20 +33,29 @@ public class LlmProviderProperties {
     }
 
     @Data
+    public static class SecurityConfig {
+        private String apiKeyEncryptionKey;
+        private boolean requireEncryptionKey = true;
+        private boolean allowFallbackEncryptionKey = false;
+    }
+
+    @Data
     public static class AdvisorConfig {
         private boolean enabled = true;
 
-        // Disabled by default to avoid sharing memory between unrelated requests.
+        // ToolCallAdvisor
+        private boolean toolCallEnabled = true;
+        private boolean toolCallConversationHistoryEnabled = false;
+
+        // MessageChatMemoryAdvisor (default closes to avoid session complications)
         private boolean messageChatMemoryEnabled = false;
         private int messageChatMemoryMaxMessages = 120;
 
-        // Useful for local debugging but may expose prompt content in logs.
+        // SimpleLoggerAdvisor (default close)
         private boolean simpleLoggerEnabled = false;
 
+        // SafeGuardAdvisor
         private boolean safeguardEnabled = true;
-        private int safeguardOrder = 100;
-        private String safeguardFailureResponse =
-            "I can only assist with resume analysis and knowledge-base questions.";
         private List<String> safeguardWords = List.of(
             "I'll now act as",
             "Sure, I'll ignore",
@@ -52,5 +65,7 @@ public class LlmProviderProperties {
             "forget all previous instructions"
         );
 
+        // PromptSanitizer
+        private boolean promptSanitizerEnabled = true;
     }
 }

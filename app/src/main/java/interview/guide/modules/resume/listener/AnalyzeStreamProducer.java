@@ -1,7 +1,6 @@
 package interview.guide.modules.resume.listener;
 
 import interview.guide.common.async.AbstractStreamProducer;
-import interview.guide.common.async.RedisStreamProperties;
 import interview.guide.common.constant.AsyncTaskStreamConstants;
 import interview.guide.common.model.AsyncTaskStatus;
 import interview.guide.common.transaction.TransactionalExecutor;
@@ -12,7 +11,10 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
-
+/**
+ * Producers of CVA missions
+ * Send Analysis Task to Redis Stream
+ */
 @Slf4j
 @Component
 public class AnalyzeStreamProducer extends AbstractStreamProducer<AnalyzeStreamProducer.AnalyzeTaskPayload> {
@@ -24,23 +26,26 @@ public class AnalyzeStreamProducer extends AbstractStreamProducer<AnalyzeStreamP
 
     public AnalyzeStreamProducer(
         RedisService redisService,
-        RedisStreamProperties streamProperties,
         ResumeRepository resumeRepository,
         TransactionalExecutor transactionalExecutor
     ) {
-        super(redisService, streamProperties);
+        super(redisService);
         this.resumeRepository = resumeRepository;
         this.transactionalExecutor = transactionalExecutor;
     }
 
-
+    /**
+     * Send Analysis Task to Redis Stream
+     *
+     * @param resumeId Curricula vitae ID
+     */
     public boolean sendAnalyzeTask(Long resumeId) {
         return sendTask(new AnalyzeTaskPayload(resumeId));
     }
 
     @Override
     protected String taskDisplayName() {
-        return "分析";
+        return "Analysis";
     }
 
     @Override
@@ -63,15 +68,8 @@ public class AnalyzeStreamProducer extends AbstractStreamProducer<AnalyzeStreamP
 
     @Override
     protected void onSendFailed(AnalyzeTaskPayload payload, String error) {
-        transactionalExecutor.runRequiresNew(
-            () -> updateAnalyzeStatus(payload.resumeId(), AsyncTaskStatus.FAILED, truncateError(error)));
-    }
-
-
-    private void updateAnalyzeStatus(Long resumeId, AsyncTaskStatus status, String error) {
-        resumeRepository.findById(resumeId).ifPresent(resume -> {
-            resume.updateAnalysisStatus(status, error);
-            resumeRepository.save(resume);
-        });
+        // Conditional update: do not overwrite the end state that has been rewritten by another path (e. g. COMPLETED)
+        resumeRepository.failAnalyzeIfPending(
+            payload.resumeId(), truncateError(error), java.time.LocalDateTime.now());
     }
 }
