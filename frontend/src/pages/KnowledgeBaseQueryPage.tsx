@@ -506,7 +506,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                           <span className="truncate text-sm font-medium text-slate-800 dark:text-white">{session.title}</span>
                         </span>
                         <span className="mt-1 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                          {session.messageCount} {session.messageCount === 1 ? 'message' : 'messages'} · {formatTimeAgo(session.updatedAt)}
+                          {session.messageCount} {session.messageCount === 1 ? 'message' : 'messages'} · {formatTimeAgo(session.updatedAtInstant ?? session.updatedAt)}
                         </span>
                       </button>
                       <div className="flex shrink-0 items-center gap-0.5">

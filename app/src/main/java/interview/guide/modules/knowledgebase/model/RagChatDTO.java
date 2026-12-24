@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 /**
@@ -69,7 +70,12 @@ public class RagChatDTO {
         List<String> knowledgeBaseNames,
         LocalDateTime updatedAt,
         Boolean isPinned
-    ) {}
+    ) {
+      /** Returns the session update time for clients in a different timezone. */
+      public String getUpdatedAtInstant() {
+        return updatedAt == null ? null : updatedAt.atZone(ZoneId.systemDefault()).toInstant().toString();
+      }
+    }
 
     /**
      * Session details (including messages)
