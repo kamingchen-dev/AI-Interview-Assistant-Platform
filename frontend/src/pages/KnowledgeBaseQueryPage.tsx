@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState, useTransition} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {AnimatePresence, motion} from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -8,7 +8,8 @@ import {ragChatApi, type RagChatSessionListItem} from '../api/ragChat';
 import {formatDateOnly} from '../utils/date';
 import DeleteConfirmDialog from '../components/DeleteConfirmDialog';
 import CodeBlock from '../components/CodeBlock';
-import {ChevronLeft, ChevronRight, Edit, MessageSquare, Pin, Plus, Trash2,} from 'lucide-react';
+import PageHeading from '../components/PageHeading';
+import {BookOpen, ChevronRight, Edit, MessageSquare, PanelRightClose, PanelRightOpen, Pin, Plus, Trash2, Upload, X} from 'lucide-react';
 
 interface KnowledgeBaseQueryPageProps {
   onBack: () => void;
@@ -28,25 +29,34 @@ interface CategoryGroup {
   isExpanded: boolean;
 }
 
+type ChatPanel = 'conversations' | 'documents';
+
+const compactPanelPosition = 'absolute inset-x-0 top-0 z-20 max-h-[min(22rem,80%)] @min-[60rem]:static @min-[60rem]:max-h-none';
+const panelSurface = 'min-h-0 min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-lg @min-[60rem]:shadow-sm dark:border-slate-700 dark:bg-slate-800';
+
 export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBaseQueryPageProps) {
   // Knowledge base status
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseItem[]>([]);
   const [selectedKbIds, setSelectedKbIds] = useState<Set<number>>(new Set());
   const [loadingList, setLoadingList] = useState(true);
+  const [documentsError, setDocumentsError] = useState(false);
 
   // Search and Sort Status
   const [searchKeyword, setSearchKeyword] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('time');
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set(['Uncategorized']));
 
-  // Right Panel Status
-  const [rightPanelOpen, setRightPanelOpen] = useState(true);
+  const [desktopDocumentsOpen, setDesktopDocumentsOpen] = useState(true);
+  const [compactPanel, setCompactPanel] = useState<ChatPanel | null>(null);
+  const conversationsToggle = useRef<HTMLButtonElement>(null);
+  const documentsToggle = useRef<HTMLButtonElement>(null);
 
   // Session Status
   const [sessions, setSessions] = useState<RagChatSessionListItem[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<number | null>(null);
   const [currentSessionTitle, setCurrentSessionTitle] = useState<string>('');
-  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [loadingSessions, setLoadingSessions] = useState(true);
+  const [sessionsError, setSessionsError] = useState(false);
   const [sessionDeleteConfirm, setSessionDeleteConfirm] = useState<{ id: number; title: string } | null>(null);
   const [editingSessionTitle, setEditingSessionTitle] = useState<{ id: number; title: string } | null>(null);
   const [newSessionTitle, setNewSessionTitle] = useState('');
@@ -55,48 +65,63 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
+  const [openingSession, setOpeningSession] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
 
   // refs
   const virtuosoRef = useRef<VirtuosoHandle>(null);
-  const rafRef = useRef<number>();
+  const conversationRequest = useRef<AbortController | null>(null);
 
   const [, startTransition] = useTransition();
 
-  useEffect(() => {
-    loadKnowledgeBases();
-    loadSessions();
-  }, []);
-
-  useEffect(() => {
-    if (!searchKeyword) {
-      loadKnowledgeBases();
-    }
-  }, [sortBy]);
-
-  const loadKnowledgeBases = async () => {
-    setLoadingList(true);
-    try {
-      // Question and answer assistant shows only the knowledge base that is quantified to complete
-      const list = await knowledgeBaseApi.getAllKnowledgeBases(sortBy, 'COMPLETED');
+  const loadKnowledgeBases = useCallback((order: SortOption, signal?: AbortSignal) =>
+    knowledgeBaseApi.getAllKnowledgeBases(order, 'COMPLETED').then(list => {
+      if (signal?.aborted) return;
       setKnowledgeBases(list);
-    } catch (err) {
+      setDocumentsError(false);
+    }).catch(err => {
+      if (signal?.aborted) return;
       console.error('Failed to load list of knowledge base', err);
-    } finally {
-      setLoadingList(false);
-    }
-  };
+      setDocumentsError(true);
+    }).finally(() => {
+      if (!signal?.aborted) setLoadingList(false);
+    }), []);
+
+  const loadSessions = useCallback((signal?: AbortSignal) => ragChatApi.listSessions().then(list => {
+      if (signal?.aborted) return;
+      setSessions(list);
+      setSessionsError(false);
+    }).catch(err => {
+      if (signal?.aborted) return;
+      console.error('Loading session list failed', err);
+      setSessionsError(true);
+    }).finally(() => {
+      if (!signal?.aborted) setLoadingSessions(false);
+    }), []);
+
+  useEffect(() => {
+    const request = new AbortController();
+    void loadKnowledgeBases('time', request.signal);
+    void loadSessions(request.signal);
+    return () => {
+      request.abort();
+      conversationRequest.current?.abort();
+    };
+  }, [loadKnowledgeBases, loadSessions]);
 
   const handleSearch = async () => {
+    setLoadingList(true);
+    setDocumentsError(false);
     if (!searchKeyword.trim()) {
-      loadKnowledgeBases();
+      await loadKnowledgeBases(sortBy);
       return;
     }
-    setLoadingList(true);
     try {
       const list = await knowledgeBaseApi.search(searchKeyword.trim());
       setKnowledgeBases(list);
     } catch (err) {
       console.error('Failed to search knowledge base', err);
+      setDocumentsError(true);
     } finally {
       setLoadingList(false);
     }
@@ -143,44 +168,43 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
     });
   };
 
-  const loadSessions = async () => {
-    setLoadingSessions(true);
-    try {
-      const list = await ragChatApi.listSessions();
-      setSessions(list);
-    } catch (err) {
-      console.error('Loading session list failed', err);
-    } finally {
-      setLoadingSessions(false);
-    }
+  const closeCompactPanel = () => {
+    setCompactPanel(null);
+    const toggle = compactPanel === 'conversations' ? conversationsToggle : documentsToggle;
+    toggle.current?.focus();
   };
 
   const handleToggleKb = (kbId: number) => {
-    setSelectedKbIds(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(kbId)) {
-        newSet.delete(kbId);
-      } else {
-        newSet.add(kbId);
-      }
-      if (newSet.size !== prev.size && currentSessionId) {
-        setCurrentSessionId(null);
-        setCurrentSessionTitle('');
-        setMessages([]);
-      }
-      return newSet;
-    });
+    const next = new Set(selectedKbIds);
+    if (next.has(kbId)) next.delete(kbId);
+    else next.add(kbId);
+    setSelectedKbIds(next);
+    if (currentSessionId || conversationRequest.current) handleNewSession();
   };
 
   const handleNewSession = () => {
+    conversationRequest.current?.abort();
+    conversationRequest.current = null;
+    setLoading(false);
+    setOpeningSession(false);
     setCurrentSessionId(null);
     setCurrentSessionTitle('');
     setMessages([]);
+    setChatError(null);
+    if (compactPanel === 'conversations') closeCompactPanel();
   };
 
   const handleLoadSession = async (sessionId: number) => {
+    conversationRequest.current?.abort();
+    const request = new AbortController();
+    conversationRequest.current = request;
+    setLoading(false);
+    setOpeningSession(true);
+    setChatError(null);
+    if (compactPanel === 'conversations') closeCompactPanel();
     try {
-      const detail = await ragChatApi.getSessionDetail(sessionId);
+      const detail = await ragChatApi.getSessionDetail(sessionId, request.signal);
+      if (request.signal.aborted) return;
       setCurrentSessionId(detail.id);
       setCurrentSessionTitle(detail.title);
       setSelectedKbIds(new Set(detail.knowledgeBases.map(kb => kb.id)));
@@ -191,7 +215,14 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
         timestamp: new Date(m.createdAt),
       })));
     } catch (err) {
+      if (request.signal.aborted) return;
       console.error('Loading session failed', err);
+      setChatError('Could not open this conversation. Select it again to retry.');
+    } finally {
+      if (conversationRequest.current === request) {
+        conversationRequest.current = null;
+        setOpeningSession(false);
+      }
     }
   };
 
@@ -229,8 +260,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
     }
   };
 
-  const handleTogglePin = async (sessionId: number, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleTogglePin = async (sessionId: number) => {
     try {
       await ragChatApi.togglePin(sessionId);
       await loadSessions();
@@ -255,84 +285,80 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   };
 
   const handleSubmitQuestion = async () => {
-    if (!question.trim() || selectedKbIds.size === 0 || loading) return;
+    if (!question.trim() || selectedKbIds.size === 0 || conversationRequest.current) return;
 
+    const request = new AbortController();
+    conversationRequest.current = request;
     const userQuestion = question.trim();
+    setChatError(null);
     setQuestion('');
     setLoading(true);
 
     let sessionId = currentSessionId;
-    if (!sessionId) {
-      try {
-        const session = await ragChatApi.createSession(Array.from(selectedKbIds));
-        sessionId = session.id;
-        setCurrentSessionId(sessionId);
-        setCurrentSessionTitle(session.title);
-      } catch (err) {
-        console.error('Failed to create session', err);
-        setLoading(false);
-        return;
-      }
-    }
-
-    const userMessage: Message = {
-      type: 'user',
-      content: userQuestion,
-      timestamp: new Date(),
-    };
-    setMessages(prev => [...prev, userMessage]);
-
-    const assistantMessage: Message = {
-      type: 'assistant',
-      content: '',
-      timestamp: new Date(),
-    };
-    setMessages(prev => [...prev, assistantMessage]);
-
     let fullContent = '';
+    let frame: number | undefined;
     const updateAssistantMessage = (content: string) => {
       setMessages(prev => {
-        const newMessages = [...prev];
-        const lastIndex = newMessages.length - 1;
-        if (lastIndex >= 0 && newMessages[lastIndex].type === 'assistant') {
-          newMessages[lastIndex] = {
-            ...newMessages[lastIndex],
-            content: content,
-          };
-        }
-        return newMessages;
+        const last = prev[prev.length - 1];
+        if (request.signal.aborted || last?.type !== 'assistant') return prev;
+        return [...prev.slice(0, -1), { ...last, content }];
       });
     };
 
     try {
+      if (!sessionId) {
+        const session = await ragChatApi.createSession(Array.from(selectedKbIds), undefined, request.signal);
+        if (request.signal.aborted) return;
+        sessionId = session.id;
+        setCurrentSessionId(sessionId);
+        setCurrentSessionTitle(session.title);
+      }
+      const timestamp = new Date();
+      setMessages(prev => request.signal.aborted ? prev : [
+        ...prev,
+        { type: 'user', content: userQuestion, timestamp },
+        { type: 'assistant', content: '', timestamp },
+      ]);
       await ragChatApi.sendMessageStream(
         sessionId,
         userQuestion,
         (chunk: string) => {
+          if (request.signal.aborted) return;
           fullContent += chunk;
-          if (rafRef.current) {
-            cancelAnimationFrame(rafRef.current);
-          }
-          rafRef.current = requestAnimationFrame(() => {
-            startTransition(() => {
-              updateAssistantMessage(fullContent);
-            });
+          if (frame !== undefined) cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(() => {
+            frame = undefined;
+            startTransition(() => updateAssistantMessage(fullContent));
           });
         },
         () => {
-          setLoading(false);
-          loadSessions();
+          if (request.signal.aborted) return;
+          updateAssistantMessage(fullContent);
+          void loadSessions();
         },
         (error: Error) => {
-          console.error('_Other Organiser:', error);
+          if (request.signal.aborted) return;
+          console.error('Could not stream the answer:', error);
           updateAssistantMessage(fullContent || error.message || 'Answer failed. Try again.');
-          setLoading(false);
-        }
+        },
+        request.signal
       );
     } catch (err) {
-      console.error('Failed to launch current query:', err);
-      updateAssistantMessage(err instanceof Error ? err.message : 'Answer failed. Try again.');
-      setLoading(false);
+      if (request.signal.aborted) return;
+      if (sessionId) {
+        console.error('Could not stream the answer:', err);
+        updateAssistantMessage(fullContent || 'Answer failed. Try again.');
+        return;
+      }
+      console.error('Failed to start the conversation:', err);
+      setChatError('Could not start the conversation. Try again.');
+      setQuestion(userQuestion);
+    } finally {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (conversationRequest.current === request) {
+        conversationRequest.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -350,425 +376,424 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
     const hours = Math.floor(diff / 3600000);
     const days = Math.floor(diff / 86400000);
 
-    if (minutes < 1) return 'Just now.';
-    if (minutes < 60) return `${minutes} A minute ago.`;
-    if (hours < 24) return `${hours} Hours ago.`;
+    if (minutes < 1) return 'Just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
     if (days < 7) return days === 1 ? 'Yesterday' : String(days) + ' days ago';
     return formatDateOnly(dateStr);
   };
 
   return (
-    <div className="max-w-7xl mx-auto pt-8 pb-10 px-4">
-      {/* Head */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white mb-1">Knowledge Chat</h1>
-          <p className="text-slate-500 dark:text-slate-400 text-sm">Select documents to ask questions and see the sources.</p>
-        </div>
-        <div className="flex gap-3">
-          <motion.button
-            onClick={onUpload}
-            className="px-4 py-2 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-700 transition-all text-sm"
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-          >
-            Upload Document
-          </motion.button>
-          <motion.button
-            onClick={onBack}
-            className="px-4 py-2 border border-slate-200 dark:border-slate-600 rounded-xl text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-700 transition-all text-sm"
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-          >
-            Back
-          </motion.button>
-        </div>
+    <div
+      className="@container mx-auto flex h-[calc(100dvh-5.5rem)] min-h-[30rem] min-w-0 max-w-7xl flex-col sm:h-[calc(100dvh-6.5rem)] lg:h-[calc(100dvh-5rem)]"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && compactPanel && !editingSessionTitle && !sessionDeleteConfirm) {
+          closeCompactPanel();
+        }
+      }}
+    >
+      <PageHeading
+        title="Knowledge Chat"
+        description="Ask questions about your documents and see the sources."
+        icon={<MessageSquare className="size-6" />}
+        actions={
+          <>
+            <button type="button" onClick={onUpload} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary-600 px-4 text-sm font-medium text-white transition-colors hover:bg-primary-700">
+              <Upload className="size-4" aria-hidden="true" />
+              Upload Document
+            </button>
+            <button type="button" onClick={onBack} className="inline-flex min-h-10 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+              Back to Knowledge Base
+            </button>
+          </>
+        }
+      />
+      <div className="mb-3 flex shrink-0 flex-wrap gap-2 @min-[60rem]:hidden" role="group" aria-label="Chat panels">
+        <button
+          ref={conversationsToggle}
+          type="button"
+          aria-controls="chat-conversations"
+          aria-expanded={compactPanel === 'conversations'}
+          onClick={() => setCompactPanel(panel => panel === 'conversations' ? null : 'conversations')}
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 aria-expanded:border-primary-400 aria-expanded:bg-primary-50 aria-expanded:text-primary-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:aria-expanded:bg-primary-900/30 dark:aria-expanded:text-primary-300"
+        >
+          <MessageSquare className="size-4" aria-hidden="true" />
+          Conversations
+        </button>
+        <button
+          ref={documentsToggle}
+          type="button"
+          aria-controls="chat-documents"
+          aria-expanded={compactPanel === 'documents'}
+          onClick={() => setCompactPanel(panel => panel === 'documents' ? null : 'documents')}
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 aria-expanded:border-primary-400 aria-expanded:bg-primary-50 aria-expanded:text-primary-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:aria-expanded:bg-primary-900/30 dark:aria-expanded:text-primary-300"
+        >
+          <BookOpen className="size-4" aria-hidden="true" />
+          Documents
+          {selectedKbIds.size > 0 && <span className="rounded-full bg-primary-100 px-1.5 text-xs text-primary-700 dark:bg-primary-900/50 dark:text-primary-200">{selectedKbIds.size}</span>}
+        </button>
       </div>
 
-      <div className="flex gap-4 h-[calc(100vh-10rem)]">
-        {/* Left: history of dialogue */}
-        <div className="w-64 flex-shrink-0">
-          <div
-              className="bg-white dark:bg-slate-800 rounded-2xl p-4 shadow-sm h-full flex flex-col border border-slate-100 dark:border-slate-700">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-semibold text-slate-800 dark:text-white">Conversations</h2>
-              <motion.button
-                onClick={handleNewSession}
-                disabled={selectedKbIds.size === 0}
-                className="p-1.5 text-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/30 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                title="New Conversation"
-              >
-                <Plus className="w-5 h-5" />
-              </motion.button>
+      <div
+        className={`relative grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-4 ${desktopDocumentsOpen
+          ? '@min-[60rem]:grid-cols-[16rem_minmax(0,1fr)_17.5rem]'
+          : '@min-[60rem]:grid-cols-[16rem_minmax(0,1fr)_2.5rem]'}`}
+      >
+        <section
+          id="chat-conversations"
+          aria-labelledby="chat-conversations-heading"
+          className={`${panelSurface} ${compactPanelPosition} ${compactPanel === 'conversations' ? 'flex' : 'hidden'} @min-[60rem]:flex`}
+        >
+            <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
+              <h2 id="chat-conversations-heading" className="text-base font-semibold text-slate-800 dark:text-white">Conversations</h2>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleNewSession}
+                  disabled={selectedKbIds.size === 0}
+                  className="rounded-lg p-2 text-primary-600 transition-colors hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-primary-300 dark:hover:bg-primary-900/30"
+                  aria-label="New conversation"
+                  title="New conversation"
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={closeCompactPanel}
+                  aria-label="Close conversations"
+                  className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 @min-[60rem]:hidden dark:text-slate-300 dark:hover:bg-slate-700"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {loadingSessions ? (
-                <div className="text-center py-6">
-                  <motion.div
-                    className="w-5 h-5 border-2 border-primary-500 border-t-transparent rounded-full mx-auto"
-                    animate={{ rotate: 360 }}
-                    transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-                  />
+                <p className="py-4 text-center text-sm text-slate-500 dark:text-slate-400" role="status">Loading conversations…</p>
+              ) : sessionsError ? (
+                <div className="space-y-2 py-4 text-center text-sm text-slate-500 dark:text-slate-400" role="alert">
+                  <p>Could not load conversations.</p>
+                  <button type="button" onClick={() => {
+                    setLoadingSessions(true);
+                    setSessionsError(false);
+                    void loadSessions();
+                  }} className="font-medium text-primary-700 hover:underline dark:text-primary-300">Try again</button>
                 </div>
               ) : sessions.length === 0 ? (
-                  <div className="text-center py-6 text-slate-400 dark:text-slate-500 text-sm">
-                  No conversations yet.
-                </div>
+                <p className="py-4 text-center text-sm text-slate-500 dark:text-slate-400">
+                  Your conversations will appear here.
+                </p>
               ) : (
                 <div className="space-y-2">
                   {sessions.map((session) => (
                     <div
                       key={session.id}
-                      onClick={() => handleLoadSession(session.id)}
-                      className={`p-3 rounded-lg cursor-pointer transition-all group ${currentSessionId === session.id
-                          ? 'bg-primary-50 dark:bg-primary-900/30 border border-primary-500'
-                          : 'bg-slate-50 dark:bg-slate-700/50 hover:bg-slate-100 dark:hover:bg-slate-700 border border-transparent'
-                        } ${session.isPinned ? 'border-l-4 border-l-primary-500' : ''}`}
+                      className={`flex items-center gap-1 rounded-lg border px-2.5 py-2 transition-colors ${currentSessionId === session.id
+                        ? 'border-primary-300 bg-primary-50 dark:border-primary-700 dark:bg-primary-900/30'
+                        : 'border-transparent bg-slate-50 hover:bg-slate-100 dark:bg-slate-700/50 dark:hover:bg-slate-700'
+                      }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            {session.isPinned && (
-                              <Pin className="w-3.5 h-3.5 text-primary-500 fill-primary-500 flex-shrink-0" />
-                            )}
-                            <p className="font-medium text-slate-800 dark:text-white text-sm truncate">{session.title}</p>
-                          </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                            {session.messageCount} messages {formatTimeAgo(session.updatedAt)}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
-                          <button
-                            onClick={(e) => handleTogglePin(session.id, e)}
-                            className={`p-1 rounded transition-colors ${session.isPinned
-                              ? 'text-primary-500 hover:text-primary-600'
-                              : 'text-slate-400 hover:text-primary-500'
-                              }`}
-                            title={session.isPinned ? 'Untop' : 'Top'}
-                          >
-                            <Pin className={`w-4 h-4 ${session.isPinned ? 'fill-primary-500' : ''}`} />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleEditSessionTitle(session.id, session.title);
-                            }}
-                            className="p-1 text-slate-400 hover:text-primary-500 rounded transition-colors"
-                            title="Edit Title"
-                          >
-                            <Edit className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSessionDeleteConfirm({ id: session.id, title: session.title });
-                            }}
-                            className="p-1 text-slate-400 hover:text-red-500 rounded transition-colors"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleLoadSession(session.id)}
+                        aria-current={currentSessionId === session.id || undefined}
+                        className="min-w-0 flex-1 rounded text-left focus-visible:outline-2 focus-visible:outline-primary-500"
+                        title={session.title}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          {session.isPinned && <Pin className="size-3.5 shrink-0 text-primary-600 dark:text-primary-300" aria-hidden="true" />}
+                          <span className="truncate text-sm font-medium text-slate-800 dark:text-white">{session.title}</span>
+                        </span>
+                        <span className="mt-1 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                          {session.messageCount} {session.messageCount === 1 ? 'message' : 'messages'} · {formatTimeAgo(session.updatedAt)}
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleTogglePin(session.id)}
+                          className="rounded p-1.5 text-slate-500 hover:text-primary-600 dark:text-slate-300 dark:hover:text-primary-300"
+                          title={session.isPinned ? 'Unpin conversation' : 'Pin conversation'}
+                          aria-label={session.isPinned ? 'Unpin conversation' : 'Pin conversation'}
+                        >
+                          <Pin className={`size-3.5 ${session.isPinned ? 'fill-primary-500 text-primary-500' : ''}`} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEditSessionTitle(session.id, session.title)}
+                          className="rounded p-1.5 text-slate-500 hover:text-primary-600 dark:text-slate-300 dark:hover:text-primary-300"
+                          title="Rename conversation"
+                          aria-label="Rename conversation"
+                        >
+                          <Edit className="size-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSessionDeleteConfirm({ id: session.id, title: session.title })}
+                          className="rounded p-1.5 text-slate-500 hover:text-red-600 dark:text-slate-300 dark:hover:text-red-400"
+                          title="Delete conversation"
+                          aria-label="Delete conversation"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </button>
                       </div>
                     </div>
                   ))}
                 </div>
               )}
             </div>
-          </div>
-        </div>
+        </section>
 
-        {/* Middle: Chat Area */}
-        <div className="flex-1 min-w-0">
-          <div
-              className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm flex flex-col h-full border border-slate-100 dark:border-slate-700">
-            {selectedKbIds.size > 0 ? (
-              <>
-                {/* Session Information */}
-                <div className="p-4 border-b border-slate-200 dark:border-slate-600">
-                  <h2 className="text-base font-semibold text-slate-800 dark:text-white">
-                    {currentSessionTitle || (selectedKbIds.size === 1
-                      ? knowledgeBases.find(kb => kb.id === Array.from(selectedKbIds)[0])?.name || 'New Conversation'
-                      : `${selectedKbIds.size} Knowledge base - new dialogue`)}
+        <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+            {chatError && <p role="alert" className="mx-4 mt-3 shrink-0 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-300">{chatError}</p>}
+            {openingSession && <p role="status" className="px-4 py-2 text-sm text-slate-500 dark:text-slate-300">Opening conversation…</p>}
+            {selectedKbIds.size > 0 && (
+                <div className="shrink-0 border-b border-slate-200 p-4 dark:border-slate-700">
+                  <h2 className="break-words text-base font-semibold text-slate-800 dark:text-white">
+                    {currentSessionTitle || 'New conversation'}
                   </h2>
-                  <div className="flex flex-wrap gap-1.5 mt-2">
+                  <div className="mt-2 flex flex-wrap gap-1.5">
                     {Array.from(selectedKbIds).map(kbId => {
-                      const kb = knowledgeBases.find(k => k.id === kbId);
+                      const kb = knowledgeBases.find(item => item.id === kbId);
                       return kb ? (
-                          <span key={kbId}
-                                className="px-2 py-0.5 bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400 text-xs rounded-full">
+                        <span key={kbId} className="max-w-full truncate rounded-full bg-primary-50 px-2 py-0.5 text-xs text-primary-700 dark:bg-primary-900/30 dark:text-primary-300" title={kb.name}>
                           {kb.name}
                         </span>
                       ) : null;
                     })}
                   </div>
                 </div>
+            )}
 
-                {/* Message List */}
-                <div className="flex-1 min-h-0 relative dark:bg-slate-800">
-                  {messages.length === 0 ? (
-                      <div
-                          className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 dark:text-slate-500">
-                      <MessageSquare className="w-12 h-12 mx-auto mb-3 opacity-50" />
-                      <p className="text-sm">Let's start with the questions!</p>
-                    </div>
-                  ) : (
-                    <Virtuoso
-                      ref={virtuosoRef}
-                      data={messages}
-                      initialTopMostItemIndex={messages.length - 1}
-                      followOutput="smooth"
-                      className="h-full w-full"
-                      itemContent={(index, msg) => (
-                          <div className="pb-4 px-4 first:pt-4 dark:bg-slate-800">
-                          <motion.div
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            className={`flex ${msg.type === 'user' ? 'justify-end' : 'justify-start'}`}
-                          >
-                            <div
-                              className={`max-w-[85%] rounded-2xl p-4 shadow-sm ${msg.type === 'user'
-                                ? 'bg-primary-600 text-white'
-                                  : 'bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-600 text-slate-800 dark:text-slate-100'
-                              }`}
-                            >
-                              {msg.type === 'user' ? (
-                                <p className="whitespace-pre-wrap leading-relaxed text-sm">{msg.content}</p>
-                              ) : (
-                                  <div className="prose prose-slate dark:prose-invert prose-sm max-w-none">
-                                  <ReactMarkdown
-                                    remarkPlugins={[remarkGfm]}
-                                    components={{
-                                      // Custom code block rendering
-                                      code: ({ className, children }) => {
-                                        const match = /language-(\w+)/.exec(className || '');
-                                        const isInline = !match;
-
-                                        if (isInline) {
-                                          return (
-                                              <code
-                                                  className="bg-slate-100 dark:bg-slate-600 text-primary-600 dark:text-primary-400 px-1.5 py-0.5 rounded-md text-sm font-normal">
-                                              {children}
-                                            </code>
-                                          );
-                                        }
-
-                                        // Code block with CodeBlock component
-                                        return (
-                                          <CodeBlock language={match[1]}>
-                                            {String(children).replace(/\n$/, '')}
-                                          </CodeBlock>
-                                        );
-                                      },
-                                      // Disable default pre rendering, handled by CodeBlock
-                                      pre: ({ children }) => <>{children}</>,
-                                    }}
-                                  >
-                                    {formatMarkdown(msg.content)}
-                                  </ReactMarkdown>
-                                  {loading && index === messages.length - 1 && (
-                                    <span className="inline-block w-0.5 h-5 bg-primary-500 ml-1 animate-pulse" />
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </motion.div>
-                        </div>
-                      )}
-                    />
+            <div className="relative min-h-0 flex-1" aria-label="Messages" role="region" aria-busy={openingSession}>
+              {messages.length === 0 ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
+                  <MessageSquare className="mb-3 size-6 text-primary-500" aria-hidden="true" />
+                  <p className="font-medium text-slate-700 dark:text-slate-200">
+                    {selectedKbIds.size ? 'Ask your first question' : 'Select a document to start a conversation'}
+                  </p>
+                  {selectedKbIds.size === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCompactPanel('documents')}
+                      className="mt-2 text-sm font-medium text-primary-700 hover:underline @min-[60rem]:hidden dark:text-primary-300"
+                    >Choose documents</button>
                   )}
                 </div>
+              ) : (
+                <Virtuoso
+                  ref={virtuosoRef}
+                  data={messages}
+                  initialTopMostItemIndex={messages.length - 1}
+                  followOutput="smooth"
+                  className="h-full w-full"
+                  itemContent={(index, msg) => (
+                    <div className="px-3 pb-3 first:pt-3 sm:px-4 sm:pb-4 sm:first:pt-4">
+                      <div className={`flex ${msg.type === 'user' ? 'justify-end' : 'justify-start'}`}>
+                        <div className={`min-w-0 rounded-2xl px-3 py-2.5 [overflow-wrap:anywhere] sm:px-4 sm:py-3 ${msg.type === 'user'
+                          ? 'max-w-[90%] bg-primary-600 text-white sm:max-w-[85%]'
+                          : 'max-w-full border border-slate-200 bg-slate-50 text-slate-800 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-100'
+                        }`}>
+                          {msg.type === 'user' ? (
+                            <p className="whitespace-pre-wrap text-sm leading-relaxed">{msg.content}</p>
+                          ) : (
+                            <div className="prose prose-slate prose-sm max-w-none dark:prose-invert">
+                              <ReactMarkdown
+                                remarkPlugins={[remarkGfm]}
+                                components={{
+                                  code: ({ className, children }) => {
+                                    const match = /language-(\w+)/.exec(className || '');
+                                    return match ? (
+                                      <CodeBlock language={match[1]}>{String(children).replace(/\n$/, '')}</CodeBlock>
+                                    ) : (
+                                      <code className="rounded-md bg-slate-200 px-1 py-0.5 font-normal text-primary-700 dark:bg-slate-700 dark:text-primary-300">{children}</code>
+                                    );
+                                  },
+                                  pre: ({ children }) => <>{children}</>,
+                                  table: ({ children }) => <div className="overflow-x-auto"><table>{children}</table></div>,
+                                }}
+                              >
+                                {formatMarkdown(msg.content)}
+                              </ReactMarkdown>
+                              {loading && index === messages.length - 1 && (
+                                <span role="status" className="text-xs text-slate-500 dark:text-slate-400">Generating answer…</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                />
+              )}
+            </div>
 
-                {/* Input Area */}
-                <div className="p-4 border-t border-slate-200 dark:border-slate-600">
-                  <div className="flex gap-3">
-                    <input
-                      type="text"
-                      value={question}
-                      onChange={(e) => setQuestion(e.target.value)}
-                      onKeyPress={(e) => e.key === 'Enter' && !e.shiftKey && handleSubmitQuestion()}
-                      placeholder="Ask a question..."
-                      className="flex-1 px-4 py-2.5 border border-slate-200 dark:border-slate-600 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent text-sm bg-white dark:bg-slate-700 text-slate-900 dark:text-white placeholder-slate-400"
-                      disabled={loading}
-                    />
-                    <motion.button
-                      onClick={handleSubmitQuestion}
-                      disabled={!question.trim() || selectedKbIds.size === 0 || loading}
-                      className="px-5 py-2.5 bg-primary-500 text-white rounded-xl font-medium hover:bg-primary-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-                      whileHover={{ scale: loading ? 1 : 1.02 }}
-                      whileTap={{ scale: loading ? 1 : 0.98 }}
-                    >
-                      Send
-                    </motion.button>
-                  </div>
-                </div>
-              </>
+            <form
+              className="flex shrink-0 items-center gap-2 border-t border-slate-200 p-3 sm:p-4 dark:border-slate-700"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleSubmitQuestion();
+              }}
+            >
+              <input
+                type="text"
+                aria-label="Ask a question"
+                value={question}
+                onChange={(event) => setQuestion(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && (event.shiftKey || event.nativeEvent.isComposing)) event.preventDefault();
+                }}
+                placeholder={selectedKbIds.size ? 'Ask a question…' : 'Select a document to ask a question'}
+                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+                disabled={selectedKbIds.size === 0 || loading || openingSession}
+              />
+              <button
+                type="submit"
+                disabled={!question.trim() || selectedKbIds.size === 0 || loading || openingSession}
+                className="min-h-10 shrink-0 rounded-xl bg-primary-600 px-4 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Send
+              </button>
+            </form>
+        </section>
+
+        <section
+          id="chat-documents"
+          aria-labelledby="chat-documents-heading"
+          className={`${panelSurface} ${compactPanelPosition} ${compactPanel === 'documents' ? 'flex' : 'hidden'} ${desktopDocumentsOpen ? '@min-[60rem]:flex' : '@min-[60rem]:hidden'}`}
+        >
+          <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
+            <h2 id="chat-documents-heading" className="text-base font-semibold text-slate-800 dark:text-white">Documents</h2>
+            <button
+              type="button"
+              onClick={closeCompactPanel}
+              aria-label="Close documents"
+              className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 @min-[60rem]:hidden dark:text-slate-300 dark:hover:bg-slate-700"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDesktopDocumentsOpen(false)}
+              aria-label="Hide documents"
+              title="Hide documents"
+              className="hidden rounded-lg p-2 text-slate-500 hover:bg-slate-100 @min-[60rem]:inline-flex dark:text-slate-300 dark:hover:bg-slate-700"
+            >
+              <PanelRightClose className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <form className="mb-2 flex shrink-0 gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            void handleSearch();
+          }}>
+            <input
+              type="search"
+              aria-label="Search documents"
+              value={searchKeyword}
+              onChange={(event) => setSearchKeyword(event.target.value)}
+              placeholder="Search documents"
+              className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+            />
+            <button type="submit" className="shrink-0 rounded-lg bg-primary-600 px-3 text-sm font-medium text-white hover:bg-primary-700">
+              Search
+            </button>
+          </form>
+
+          <select
+            aria-label="Sort documents"
+            value={sortBy}
+            onChange={(event) => {
+              const order = event.target.value as SortOption;
+              setSortBy(order);
+              setSearchKeyword('');
+              setLoadingList(true);
+              setDocumentsError(false);
+              void loadKnowledgeBases(order);
+            }}
+            className="mb-3 w-full shrink-0 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-200"
+          >
+            <option value="time">Most recent</option>
+            <option value="size">Largest files</option>
+            <option value="access">Most viewed</option>
+            <option value="question">Most questions</option>
+          </select>
+
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            {loadingList ? (
+              <p className="py-4 text-center text-sm text-slate-500 dark:text-slate-400" role="status">Loading documents…</p>
+            ) : documentsError ? (
+              <div className="space-y-2 py-4 text-center text-sm text-slate-500 dark:text-slate-400" role="alert">
+                <p>Could not load documents.</p>
+                <button type="button" onClick={() => void handleSearch()} className="font-medium text-primary-700 hover:underline dark:text-primary-300">Try again</button>
+              </div>
+            ) : knowledgeBases.length === 0 ? (
+              <div className="space-y-2 py-4 text-center text-sm text-slate-500 dark:text-slate-400">
+                <p>{searchKeyword.trim() ? 'No matching documents' : 'No indexed documents yet'}</p>
+                {!searchKeyword.trim() && (
+                  <button type="button" onClick={onUpload} className="font-medium text-primary-700 hover:underline dark:text-primary-300">
+                    Upload a document
+                  </button>
+                )}
+              </div>
             ) : (
-                <div className="flex-1 flex items-center justify-center text-slate-400 dark:text-slate-500">
-                <div className="text-center">
-                  <svg className="w-12 h-12 mx-auto mb-3 opacity-50" viewBox="0 0 24 24" fill="none">
-                    <path d="M21 15C21 15.5304 20.7893 16.0391 20.4142 16.4142C20.0391 16.7893 19.5304 17 19 17H7L3 21V5C3 4.46957 3.21071 3.96086 3.58579 3.58579C3.96086 3.21071 4.46957 3 5 3H19C19.5304 3 20.0391 3.21071 20.4142 3.58579C20.7893 3.96086 21 4.46957 21 5V15Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  <p className="text-sm">Select a document to start a conversation.</p>
-                </div>
+              <div className="space-y-2">
+                {groupedKnowledgeBases.map(group => (
+                  <div key={group.name} className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+                    <button
+                      type="button"
+                      onClick={() => toggleCategory(group.name)}
+                      aria-expanded={group.isExpanded}
+                      className="flex w-full items-center justify-between gap-2 bg-slate-50 px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-100 dark:bg-slate-700/50 dark:text-slate-200 dark:hover:bg-slate-700"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <ChevronRight className={`size-3.5 shrink-0 text-slate-400 transition-transform ${group.isExpanded ? 'rotate-90' : ''}`} aria-hidden="true" />
+                        <span className="truncate">{group.name}</span>
+                      </span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">{group.items.length}</span>
+                    </button>
+
+                    {group.isExpanded && (
+                      <div className="space-y-1 p-2">
+                        {group.items.map(kb => (
+                          <label
+                            key={kb.id}
+                            className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 transition-colors ${selectedKbIds.has(kb.id)
+                              ? 'border-primary-300 bg-primary-50 dark:border-primary-700 dark:bg-primary-900/30'
+                              : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-700'}`}
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label={kb.name}
+                              checked={selectedKbIds.has(kb.id)}
+                              onChange={() => handleToggleKb(kb.id)}
+                              className="mt-0.5 size-4 shrink-0 accent-primary-600"
+                            />
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-medium text-slate-800 dark:text-white" title={kb.name}>{kb.name}</span>
+                              <span className="block text-xs text-slate-500 dark:text-slate-400">{formatFileSize(kb.fileSize)}</span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
           </div>
-        </div>
+        </section>
 
-        {/* Right: Knowledge base selection (simplified version) */}
-        <AnimatePresence>
-          {rightPanelOpen && (
-            <motion.div
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 280, opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="flex-shrink-0 overflow-hidden"
-            >
-              <div
-                  className="bg-white dark:bg-slate-800 rounded-2xl p-4 shadow-sm h-full flex flex-col w-[280px] border border-slate-100 dark:border-slate-700">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-base font-semibold text-slate-800 dark:text-white">Select a knowledge base</h2>
-                  <button
-                    onClick={() => setRightPanelOpen(false)}
-                    className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded"
-                  >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
-                </div>
-
-                {/* Search Box */}
-                <div className="flex gap-2 mb-3">
-                  <input
-                    type="text"
-                    value={searchKeyword}
-                    onChange={(e) => setSearchKeyword(e.target.value)}
-                    onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
-                    placeholder="Search..."
-                    className="flex-1 px-3 py-1.5 text-sm border border-slate-200 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white dark:bg-slate-700 text-slate-900 dark:text-white placeholder-slate-400"
-                  />
-                  <button
-                    onClick={handleSearch}
-                    className="px-3 py-1.5 text-sm bg-primary-500 text-white rounded-lg hover:bg-primary-600"
-                  >
-                    Search
-                  </button>
-                </div>
-
-                {/* Sort */}
-                <div className="mb-3">
-                  <select
-                    value={sortBy}
-                    onChange={(e) => {
-                      setSortBy(e.target.value as SortOption);
-                      setSearchKeyword('');
-                    }}
-                    className="w-full px-2 py-1 text-xs border border-slate-200 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-300"
-                  >
-                    <option value="time">Most recent</option>
-                    <option value="size">Largest files</option>
-                    <option value="access">Most viewed</option>
-                    <option value="question">Most questions</option>
-                  </select>
-                </div>
-
-                {/* Knowledge Bases */}
-                <div className="flex-1 overflow-y-auto">
-                  {loadingList ? (
-                    <div className="text-center py-6">
-                      <motion.div
-                        className="w-5 h-5 border-2 border-primary-500 border-t-transparent rounded-full mx-auto"
-                        animate={{ rotate: 360 }}
-                        transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-                      />
-                    </div>
-                  ) : knowledgeBases.length === 0 ? (
-                      <div className="text-center py-6 text-slate-500 dark:text-slate-400">
-                      <p className="mb-2 text-sm">{searchKeyword ? 'Not found' : 'No knowledge base available'}</p>
-                      {!searchKeyword && (
-                        <button onClick={onUpload} className="text-primary-500 hover:text-primary-600 font-medium text-sm">
-                          Upload immediately
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {groupedKnowledgeBases.map((group) => (
-                          <div key={group.name}
-                               className="border border-slate-100 dark:border-slate-700 rounded-lg overflow-hidden">
-                          <button
-                            onClick={() => toggleCategory(group.name)}
-                            className="w-full flex items-center justify-between px-3 py-2 bg-slate-50 dark:bg-slate-700/50 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                          >
-                            <div className="flex items-center gap-2">
-                              <ChevronRight
-                                className={`w-3.5 h-3.5 text-slate-400 transition-transform ${group.isExpanded ? 'rotate-90' : ''}`}
-                              />
-                              <span
-                                  className="font-medium text-slate-700 dark:text-slate-300 text-sm">{group.name}</span>
-                            </div>
-                            <span className="text-xs text-slate-400">{group.items.length}</span>
-                          </button>
-
-                          <AnimatePresence>
-                            {group.isExpanded && (
-                              <motion.div
-                                initial={{ height: 0, opacity: 0 }}
-                                animate={{ height: 'auto', opacity: 1 }}
-                                exit={{ height: 0, opacity: 0 }}
-                                transition={{ duration: 0.2 }}
-                                className="overflow-hidden"
-                              >
-                                <div className="p-2 space-y-1">
-                                  {group.items.map((kb) => (
-                                    <div
-                                      key={kb.id}
-                                      onClick={() => handleToggleKb(kb.id)}
-                                      className={`p-2 rounded-lg cursor-pointer transition-all ${selectedKbIds.has(kb.id)
-                                          ? 'bg-primary-50 dark:bg-primary-900/30 border border-primary-500'
-                                          : 'bg-white dark:bg-slate-700/50 hover:bg-slate-50 dark:hover:bg-slate-700 border border-transparent'
-                                        }`}
-                                    >
-                                      <div className="flex items-center gap-2">
-                                        <input
-                                          type="checkbox"
-                                          checked={selectedKbIds.has(kb.id)}
-                                          onChange={() => handleToggleKb(kb.id)}
-                                          onClick={(e) => e.stopPropagation()}
-                                          className="w-3.5 h-3.5 text-primary-500 rounded focus:ring-primary-500"
-                                        />
-                                        <span
-                                            className="font-medium text-slate-800 dark:text-white text-xs truncate flex-1">{kb.name}</span>
-                                      </div>
-                                      <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 ml-5">{formatFileSize(kb.fileSize)}</p>
-                                    </div>
-                                  ))}
-                                </div>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Expand button in closed state */}
-        {!rightPanelOpen && (
+        {!desktopDocumentsOpen && (
           <button
-            onClick={() => setRightPanelOpen(true)}
-            className="flex-shrink-0 w-10 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
-            title="Expand knowledge base panel"
+            type="button"
+            onClick={() => setDesktopDocumentsOpen(true)}
+            aria-label="Show documents"
+            title="Show documents"
+            className="hidden items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-500 shadow-sm hover:bg-slate-50 @min-[60rem]:flex dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
           >
-            <ChevronRight className="w-5 h-5 text-slate-400" />
+            <PanelRightOpen className="size-4" aria-hidden="true" />
           </button>
         )}
       </div>
@@ -777,7 +802,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
       <DeleteConfirmDialog
         open={!!sessionDeleteConfirm}
         item={sessionDeleteConfirm ? { id: 0, title: sessionDeleteConfirm.title } : null}
-        itemType="Dialogue"
+        itemType="Conversation"
         onConfirm={handleDeleteSession}
         onCancel={() => setSessionDeleteConfirm(null)}
       />
@@ -804,13 +829,14 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                 onClick={(e) => e.stopPropagation()}
                 className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-100 dark:border-slate-700"
               >
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-4">Edit Title</h3>
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-4">Rename conversation</h3>
                 <input
                   type="text"
                   value={newSessionTitle}
                   onChange={(e) => setNewSessionTitle(e.target.value)}
-                  onKeyPress={(e) => e.key === 'Enter' && handleSaveSessionTitle()}
-                  placeholder="Please enter a new title"
+                  onKeyDown={(e) => e.key === 'Enter' && handleSaveSessionTitle()}
+                  aria-label="Conversation title"
+                  placeholder="Enter a new title"
                   className="w-full px-4 py-3 text-sm border border-slate-200 dark:border-slate-600 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 mb-4 bg-white dark:bg-slate-700 text-slate-900 dark:text-white placeholder-slate-400"
                   autoFocus
                 />

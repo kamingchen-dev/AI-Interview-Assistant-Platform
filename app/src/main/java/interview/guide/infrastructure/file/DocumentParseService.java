@@ -117,7 +117,7 @@ public class DocumentParseService {
      * Optimus point:
      * 1. Use BodyContentHandler to extract text only
      * 2. Disable EmbeddDocument Export, do not parsing embedded resources (photos, attachments)
-     * 3. Configure PDFParserConfig, close the picture and comment extract
+     * 3. Sort PDF text by position and disable inline image extraction
      * 4. Apparently assign Parser to Context, enhances robustness
      *
      * @param inputStream File Input Flow
@@ -149,7 +149,6 @@ public class DocumentParseService {
         PDFParserConfig pdfConfig = new PDFParserConfig();
         pdfConfig.setExtractInlineImages(false);
         pdfConfig.setSortByPosition(true); // Sort text by x/y coordinates, improve multi-column layout resolution order
-        // Note: SetExtExactAnotations in Tika 2.9.2 may not exist, closing photo extraction is sufficient
         context.set(PDFParserConfig.class, pdfConfig);
 
         // 8. Execute Resolution

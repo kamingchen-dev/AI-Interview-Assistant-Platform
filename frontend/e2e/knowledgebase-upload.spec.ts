@@ -22,7 +22,7 @@ const uploadResult = (id: number, vectorStatus: string, extra = {}) => ({
 test('Duplicate files show completed directly, without relying on extra-status queries', async ({ page }) => {
   let queries = 0;
   await page.route('**/api/knowledgebase/upload', route => success(route,
-    uploadResult(1, 'COMPLETED', { duplicate: true })));
+    uploadResult(1, 'COMPLETED', { duplicate: true, enqueueAccepted: false })));
   await page.route('**/api/knowledgebase/1', route => {
     queries++;
     return route.abort();

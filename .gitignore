@@ -25,6 +25,16 @@ build
 .env.*
 !.env.example
 test-output.txt
+*.log
+*.dump
+*.sqlite
+*.sqlite3
+*.key
+*.p12
+*.pfx
+*.jks
+/logs/
+/local-data/
 # IDEA code analysis
 qodana.yaml
 

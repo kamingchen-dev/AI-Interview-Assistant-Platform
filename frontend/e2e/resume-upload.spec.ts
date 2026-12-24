@@ -15,7 +15,9 @@ test('Batch resumes maintain their analytical status, compatible with historical
   await page.route('**/api/resumes/upload', route => {
     uploads++;
     if (uploads === 1) return success(route, result(1, 'PENDING'));
-    if (uploads === 2) return success(route, { storage: { resumeId: 2 }, analysis: { overallScore: 85 }, duplicate: true });
+    if (uploads === 2) return success(route, {
+      storage: { resumeId: 2 }, analysis: { overallScore: 85 }, duplicate: true, enqueueAccepted: false,
+    });
     return success(route, result(3, 'FAILED', { enqueueAccepted: false, message: 'Resume saved, but analysis could not start. Try running it again.' }));
   });
   await page.route('**/api/resumes/1/detail', route => success(route, { id: 1, analyzeStatus: 'COMPLETED' }));
@@ -127,7 +129,7 @@ test('Slow analysis of queries does not block other resumes, but the failure is 
 test('The current state of treatment is respected when historical analysis is available, and the reanalysis failed to try again', async ({ page }) => {
   let retries = 0;
   await page.route('**/api/resumes/upload', route => success(route, result(7, 'FAILED', {
-    duplicate: true, analysis: { overallScore: 90 },
+    duplicate: true, enqueueAccepted: false, analysis: { overallScore: 90 },
   })));
   await page.route('**/api/resumes/7/detail', route => success(route, {
     id: 7, analyzeStatus: retries > 1 ? 'COMPLETED' : 'FAILED', analyzeError: 'Current analysis failed',
@@ -150,10 +152,11 @@ test('The current state of treatment is respected when historical analysis is av
 
 test('Resumes support keyboard selection and multi-file drag', async ({ page }) => {
   await page.goto('/upload');
-  await page.getByLabel('Select resume files').focus();
-  const chooser = page.waitForEvent('filechooser');
-  await page.keyboard.press('Enter');
-  await (await chooser).setFiles(file('keyboard.txt'));
+  const input = page.getByLabel('Select resume files', { exact: true });
+  await input.focus();
+  await expect(input).toBeFocused();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), input.press('Enter')]);
+  await chooser.setFiles(file('keyboard.txt'));
   const dataTransfer = await page.evaluateHandle(() => {
     const data = new DataTransfer();
     data.items.add(new File(['Resumes I'], 'drag-1.txt', { type: 'text/plain' }));

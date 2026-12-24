@@ -24,18 +24,18 @@ export interface UploadResponse {
     analyzeStatus: string;
   };
   storage: StorageInfo;
-  /** Whether the task is successfully delivered to the anecdote; résumés saved at false but in the state of FAILED, can be retryed */
+  /** Whether Redis acknowledged a new job for this upload. Always false for a duplicate. */
   enqueueAccepted: boolean;
   duplicate: boolean;
   message: string;
 }
 
 export interface ScoreDetail {
-  contentScore: number;      // Content (0-25)
-  structureScore: number;    // Structure (0-20)
-  skillMatchScore: number;   // Skills Match (0-25)
-  expressionScore: number;   // Expression of professionalism (0-15)
-  projectScore: number;      // Project experience (0-15)
+  contentScore: number;
+  structureScore: number;
+  skillMatchScore: number;
+  expressionScore: number;
+  projectScore: number;
 }
 
 export interface Suggestion {

@@ -25,11 +25,11 @@ public class ResumeAnalysisEntity {
     private Integer overallScore;
 
     // Ratings per dimension
-    private Integer contentScore;      // Content integrity (0-25)
-    private Integer structureScore;    // Structure clarity (0-20)
-    private Integer skillMatchScore;   // Skills Match (0-25)
-    private Integer expressionScore;   // Expression of professionalism (0-15)
-    private Integer projectScore;      // Project experience (0-15)
+    private Integer contentScore;
+    private Integer structureScore;
+    private Integer skillMatchScore;
+    private Integer expressionScore;
+    private Integer projectScore;
 
     // Summary of curricula vitae
     @Column(columnDefinition = "TEXT")

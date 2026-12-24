@@ -158,17 +158,10 @@ public class AnalyzeStreamConsumer extends AbstractStreamConsumer<AnalyzeStreamC
             if (isBlank(resumeText)) {
                 throw new BusinessException(ErrorCode.RESUME_PARSE_FAILED, "Could not extract text from the resume");
             }
-            persistenceService.updateResumeText(resumeId, resumeText);
+            persistenceService.restoreTextIfAnalysisOwned(resumeId, payload.attemptId(), resumeText);
         }
 
         ResumeAnalysisResponse analysis = gradingService.analyzeResume(resumeText);
-        // LLM analysis completes the heartbeat (single external call without loop; analysis timeout must be less than PROCESSING threshold)
-        heartbeat(payload);
-        ResumeEntity latestResume = resumeRepository.findById(resumeId).orElse(null);
-        if (latestResume == null) {
-            log.warn("Curricula vitae were deleted during analysis, skipping save results: resumeId={}", resumeId);
-            return;
-        }
         persistenceService.saveAnalysisIfOwned(resumeId, payload.attemptId(), analysis);
     }
 
@@ -186,9 +179,7 @@ public class AnalyzeStreamConsumer extends AbstractStreamConsumer<AnalyzeStreamC
 
     @Override
     protected void markCompleted(AnalyzePayload payload) {
-        // Condition: Status is no longer proc-op when the PROCESSING is not covered
-        resumeRepository.completeAnalyzeIfProcessing(
-            payload.resumeId(), payload.attemptId(), java.time.LocalDateTime.now());
+        // The report and completed status commit together in saveAnalysisIfOwned.
     }
 
     @Override

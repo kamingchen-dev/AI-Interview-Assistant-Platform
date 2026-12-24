@@ -1,16 +1,29 @@
 package interview.guide.infrastructure.file;
 
+import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfWriter;
+import com.itextpdf.layout.Document;
+import com.itextpdf.layout.element.Paragraph;
+import interview.guide.common.exception.BusinessException;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * DocumentParseService 集成测试
@@ -28,6 +41,71 @@ class DocumentParseIntegrationTest {
         // 使用真实的服务实例
         textCleaningService = new TextCleaningService();
         documentParseService = new DocumentParseService(textCleaningService);
+    }
+
+    @Test
+    @DisplayName("识别 PDF MIME 类型并提取简历正文")
+    void detectsAndParsesPdf() {
+      var bytes = new ByteArrayOutputStream();
+      try (var document = new Document(new PdfDocument(new PdfWriter(bytes)))) {
+        document.add(new Paragraph("Alex Morgan - Java backend developer"));
+      }
+      var file = new MockMultipartFile("file", "resume.pdf", "application/pdf", bytes.toByteArray());
+
+      assertThat(new ContentTypeDetectionService().detectContentType(file)).isEqualTo("application/pdf");
+      assertThat(documentParseService.parseContent(file)).contains("Alex Morgan - Java backend developer");
+    }
+
+    @Test
+    @DisplayName("识别 DOCX MIME 类型并提取简历正文")
+    void detectsAndParsesDocx() throws IOException {
+      var bytes = new ByteArrayOutputStream();
+      try (var document = new XWPFDocument()) {
+        document.createParagraph().createRun().setText("Alex Morgan - PostgreSQL and Redis");
+        document.write(bytes);
+      }
+      String mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+      var file = new MockMultipartFile("file", "resume.docx", mimeType, bytes.toByteArray());
+
+      assertThat(new ContentTypeDetectionService().detectContentType(file)).isEqualTo(mimeType);
+      assertThat(documentParseService.parseContent(file)).contains("Alex Morgan - PostgreSQL and Redis");
+    }
+
+    @Test
+    @DisplayName("解析文本超过字符预算时报告失败")
+    void rejectsTextBeyondTheExtractionLimit() {
+      byte[] contents = "Synthetic resume sample\n".repeat(230_000).getBytes(StandardCharsets.UTF_8);
+      var file = new MockMultipartFile("file", "long-resume.txt", "text/plain", contents);
+
+      assertThatThrownBy(() -> documentParseService.parseContent(file))
+          .isInstanceOf(BusinessException.class)
+          .hasMessage("File Parsing Failed");
+    }
+
+    @Test
+    @DisplayName("解析等待超时会取消排队中的任务")
+    void timesOutWhileWaitingForTheParser() {
+      var properties = new DocumentParseProperties();
+      properties.setPoolSize(1);
+      properties.setQueueCapacity(1);
+      properties.setTimeout(Duration.ofMillis(25));
+      var release = new CountDownLatch(1);
+      try (var executor = new DocumentParseConfiguration().documentParseExecutor(properties)) {
+        executor.submit(() -> {
+          release.await();
+          return null;
+        });
+        try {
+          var service = new DocumentParseService(textCleaningService, executor, properties);
+          var file = new MockMultipartFile("file", "resume.txt", "text/plain", new byte[] {'a'});
+
+          assertThatThrownBy(() -> service.parseContent(file))
+              .isInstanceOf(BusinessException.class)
+              .hasMessageContaining("timed out");
+        } finally {
+          release.countDown();
+        }
+      }
     }
 
     @Test

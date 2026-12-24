@@ -461,8 +461,10 @@ public class InterviewQuestionService {
     }
 
     private String buildFollowUpCategory(String category, int order) {
-        String base = (category == null || category.isBlank()) ? "Follow-up" : category;
-        return base + "(Crying)" + order + "）";
+        String followUp = "Follow-up " + order;
+        return category == null || category.isBlank()
+            ? followUp
+            : category + " (" + followUp + ")";
     }
 
     private String buildDefaultFollowUp(String mainQuestion, int order) {

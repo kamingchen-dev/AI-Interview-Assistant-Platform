@@ -13,7 +13,7 @@ export const knowledgeBaseUploadAdapter: BatchUploadAdapter = {
       entityId: result.knowledgeBase.id,
       duplicate: result.duplicate,
       ...getUploadOutcome(normalizeProcessingStatus(result.knowledgeBase.vectorStatus),
-        result.enqueueAccepted, result.message, 'Indexing'),
+        result.duplicate ? undefined : result.enqueueAccepted, result.message, 'Indexing'),
     };
   },
   async getStatus(id, signal) {
@@ -29,13 +29,13 @@ export const resumeUploadAdapter: BatchUploadAdapter = {
     const result = await resumeApi.uploadAndAnalyze(file);
     const id = result.resume?.id ?? result.storage?.resumeId;
     if (!id) throw new Error('I.D. is missing from the upload results. Please try again.');
-    // Historical repeater resumes may only return analysis + pattern; if a state is visible, the profile is the same.
+    // Duplicate uploads do not enqueue a task. Their current status comes from the existing resume.
     const status = normalizeProcessingStatus(result.resume?.analyzeStatus,
       result.analysis ? 'COMPLETED' : 'PENDING');
     return {
       entityId: id,
       duplicate: result.duplicate,
-      ...getUploadOutcome(status, result.enqueueAccepted, result.message, 'Analysis'),
+      ...getUploadOutcome(status, result.duplicate ? undefined : result.enqueueAccepted, result.message, 'Analysis'),
     };
   },
   async getStatus(id, signal) {

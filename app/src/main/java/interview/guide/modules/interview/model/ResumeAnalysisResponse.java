@@ -29,11 +29,11 @@ public record ResumeAnalysisResponse(
      * Details of the ratings by dimension
      */
     public record ScoreDetail(
-        int contentScore,       // Content integrity (0-25)
-        int structureScore,     // Structure clarity (0-20)
-        int skillMatchScore,    // Skills Match (0-25)
-        int expressionScore,    // Expression of professionalism (0-15)
-        int projectScore        // Project experience (0-15)
+        int contentScore,       // Content integrity (0-15)
+        int structureScore,     // Structure clarity (0-15)
+        int skillMatchScore,    // Skill match (0-20)
+        int expressionScore,    // Written clarity (0-10)
+        int projectScore        // Project experience (0-40)
     ) {}
 
     /**

@@ -4,17 +4,18 @@ import interview.guide.common.config.AppConfigProperties;
 import interview.guide.common.exception.BusinessException;
 import interview.guide.common.exception.ErrorCode;
 import interview.guide.common.model.AsyncTaskStatus;
-import interview.guide.common.transaction.TransactionalExecutor;
+import interview.guide.infrastructure.file.FileHashService;
 import interview.guide.infrastructure.file.FileStorageService;
 import interview.guide.infrastructure.file.FileValidationService;
-import interview.guide.modules.interview.model.ResumeAnalysisResponse;
 import interview.guide.modules.resume.listener.AnalyzeStreamProducer;
 import interview.guide.modules.resume.model.ResumeEntity;
-import interview.guide.modules.resume.repository.ResumeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
@@ -33,9 +34,8 @@ public class ResumeUploadService {
     private final ResumePersistenceService persistenceService;
     private final AppConfigProperties appConfig;
     private final FileValidationService fileValidationService;
+    private final FileHashService fileHashService;
     private final AnalyzeStreamProducer analyzeStreamProducer;
-    private final ResumeRepository resumeRepository;
-    private final TransactionalExecutor transactionalExecutor;
 
     private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
@@ -45,7 +45,7 @@ public class ResumeUploadService {
      * @param file Curricula vitae
      * @return Upload results (analysis will be conducted in a heterogeneous manner)
      */
-    public Map<String, Object> uploadAndAnalyze(org.springframework.web.multipart.MultipartFile file) {
+    public Map<String, Object> uploadAndAnalyze(MultipartFile file) {
         long startTime = System.currentTimeMillis();
 
         // 1. Authentication file
@@ -60,8 +60,9 @@ public class ResumeUploadService {
         String contentType = parseService.detectContentType(file);
         validateContentType(contentType);
 
-        // 3. Check if curriculum vitae exist (develop)
-        Optional<ResumeEntity> existingResume = persistenceService.findExistingResume(file);
+        // 3. Check for an existing resume before parsing or writing to storage.
+        String fileHash = fileHashService.calculateHash(file);
+        Optional<ResumeEntity> existingResume = persistenceService.recordDuplicateUpload(fileHash);
         if (existingResume.isPresent()) {
             log.info("Reloading complete (repeated): {} - Time-consuming: {}ms",
                 fileName, System.currentTimeMillis() - startTime);
@@ -84,18 +85,24 @@ public class ResumeUploadService {
         log.info("The curriculum vitae has been stored in RustFS: {} - Storage time: {}ms",
             fileKey, System.currentTimeMillis() - storageStart);
 
-        // 6. Saves curriculum vitae to database (state PENDING); removes orphan objects by fileKey when failed (CV is parsed and uploaded, and compensation is only after S3 has succeeded)
+        // 6. Save the pending resume. Each upload owns its object until the database insert succeeds.
         ResumeEntity savedResume;
         try {
-            savedResume = persistenceService.saveResume(file, resumeText, fileKey, fileUrl);
-        } catch (Exception dbError) {
-            try {
-                storageService.deleteResume(fileKey);
-                log.warn("Database failure to save compensated for removing orphan object: fileKey={}", fileKey);
-            } catch (Exception cleanupError) {
-                log.error("The loss of orphan objects requires manual clean-up: fileKey={}, error={}",
-                    fileKey, cleanupError.getMessage(), cleanupError);
+            savedResume = persistenceService.saveResume(file, fileHash, resumeText, fileKey, fileUrl);
+        } catch (DataIntegrityViolationException dbError) {
+            removeRejectedUpload(fileKey);
+            Optional<ResumeEntity> concurrentResume = persistenceService.recordDuplicateUpload(fileHash);
+            if (concurrentResume.isPresent()) {
+                return handleDuplicateResume(concurrentResume.get());
             }
+            log.error("Resume insert failed without a matching stored file", dbError);
+            throw new BusinessException(ErrorCode.RESUME_UPLOAD_FAILED, "Failed to save resume.", dbError);
+        } catch (BusinessException dbError) {
+            removeRejectedUpload(fileKey);
+            throw dbError;
+        } catch (RuntimeException dbError) {
+            // A lost commit acknowledgement leaves the database outcome uncertain.
+            log.warn("Retaining resume object after an uncertain database failure: fileKey={}", fileKey, dbError);
             throw dbError;
         }
 
@@ -144,42 +151,33 @@ public class ResumeUploadService {
         );
     }
 
-    /**
-     * Processing duplicate resumes
-     */
+    private void removeRejectedUpload(String fileKey) {
+        try {
+            storageService.deleteResume(fileKey);
+            log.info("Removed the resume object after a rejected insert: fileKey={}", fileKey);
+        } catch (Exception cleanupError) {
+            log.error("Failed to remove the resume object: fileKey={}", fileKey, cleanupError);
+        }
+    }
+
     private Map<String, Object> handleDuplicateResume(ResumeEntity resume) {
-        log.info("Repeated resumes detected, historical analysis returned: resumeID={}", resume.getId());
-
-        // Get historical analysis
-        Optional<ResumeAnalysisResponse> analysisOpt = persistenceService.getLatestAnalysisAsDTO(resume.getId());
-
-        // Results analysed and returned directly
-        // No analysis (may have failed earlier), return to current status
-        return analysisOpt.map(resumeAnalysisResponse -> Map.of(
-                "analysis", resumeAnalysisResponse,
-                "storage", Map.of(
-                        "fileKey", resume.getStorageKey() != null ? resume.getStorageKey() : "",
-                        "fileUrl", resume.getStorageUrl() != null ? resume.getStorageUrl() : "",
-                        "resumeId", resume.getId()
-                ),
-                "enqueueAccepted", true,
-                "message", "Duplicate files detected, returned to existing analysis",
-                "duplicate", true
-        )).orElseGet(() -> Map.of(
-                "resume", Map.of(
-                        "id", resume.getId(),
-                        "filename", resume.getOriginalFilename(),
-                        "analyzeStatus", resume.getAnalyzeStatus() != null ? resume.getAnalyzeStatus().name() : AsyncTaskStatus.PENDING.name()
-                ),
-                "storage", Map.of(
-                        "fileKey", resume.getStorageKey() != null ? resume.getStorageKey() : "",
-                        "fileUrl", resume.getStorageUrl() != null ? resume.getStorageUrl() : "",
-                        "resumeId", resume.getId()
-                ),
-                "enqueueAccepted", true,
-                "message", "Duplicate files detected and returned to current curriculum vitae",
-                "duplicate", true
-        ));
+        log.info("Duplicate resume upload: resumeId={}", resume.getId());
+        AsyncTaskStatus status = resume.getAnalyzeStatus();
+        Map<String, Object> result = new HashMap<>();
+        result.put("resume", Map.of(
+            "id", resume.getId(),
+            "filename", resume.getOriginalFilename(),
+            "analyzeStatus", (status == null ? AsyncTaskStatus.PENDING : status).name()));
+        result.put("storage", Map.of(
+            "fileKey", resume.getStorageKey() == null ? "" : resume.getStorageKey(),
+            "fileUrl", resume.getStorageUrl() == null ? "" : resume.getStorageUrl(),
+            "resumeId", resume.getId()));
+        result.put("enqueueAccepted", false);
+        result.put("message", "Duplicate file detected. Returned the existing resume.");
+        result.put("duplicate", true);
+        persistenceService.getLatestAnalysisAsDTO(resume.getId())
+            .ifPresent(analysis -> result.put("analysis", analysis));
+        return result;
     }
 
     /**
@@ -190,24 +188,9 @@ public class ResumeUploadService {
      * @param resumeId Curricula vitae ID
      */
     public void reanalyze(Long resumeId) {
-        resumeRepository.findById(resumeId)
-            .orElseThrow(() -> new BusinessException(ErrorCode.RESUME_NOT_FOUND, "There's no resume."));
+        persistenceService.resetAnalysisForRetry(resumeId);
 
-        log.info("Start reanalysing the curriculum vitae: resumeId={}", resumeId);
-
-        transactionalExecutor.run(() -> {
-            ResumeEntity resume = resumeRepository.findById(resumeId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESUME_NOT_FOUND, "There's no resume."));
-            resume.setAnalyzeStatus(AsyncTaskStatus.PENDING);
-            resume.setAnalyzeError(null);
-            resume.setAnalyzeAttemptId(null);
-            resume.setAnalyzeUpdatedAt(java.time.LocalDateTime.now());
-            resumeRepository.save(resume);
-        });
-        // Manually retry zero automatic recovery count
-        resumeRepository.resetAnalyzeRecoveryCount(resumeId);
-
-        // Send analysis task to Strem after submission of the transaction; failure to deliver must be felt by the caller
+        // Publish after the reset transaction commits.
         if (!analyzeStreamProducer.sendAnalyzeTask(resumeId)) {
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "Mission delivery failed. Please try again later.");
         }

@@ -25,10 +25,9 @@ public interface ResumeRepository extends JpaRepository<ResumeEntity, Long> {
     @Query("SELECT r FROM ResumeEntity r WHERE r.id = :id")
     Optional<ResumeEntity> findByIdForUpdate(@Param("id") Long id);
 
-    /**
-     * Find curriculum vitae based on the Hash file (for weighting)
-     */
-    Optional<ResumeEntity> findByFileHash(String fileHash);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM ResumeEntity r WHERE r.fileHash = :fileHash")
+    Optional<ResumeEntity> findByFileHashForUpdate(@Param("fileHash") String fileHash);
 
     /**
      * Check the file for Hash.
@@ -54,16 +53,6 @@ public interface ResumeRepository extends JpaRepository<ResumeEntity, Long> {
         + "AND r.analyzeAttemptId = :attemptId")
     int heartbeatAnalyzeProcessing(@Param("id") Long id, @Param("attemptId") String attemptId,
                                    @Param("now") LocalDateTime now);
-
-    /** PROCESSING  COMPLETED(non-PROCESSING no-op) */
-    @Transactional
-    @Modifying
-    @Query("UPDATE ResumeEntity r SET r.analyzeStatus = 'COMPLETED', r.analyzeError = null, "
-        + "r.analyzeAttemptId = null, r.analyzeUpdatedAt = :now "
-        + "WHERE r.id = :id AND r.analyzeStatus = 'PROCESSING' "
-        + "AND r.analyzeAttemptId = :attemptId")
-    int completeAnalyzeIfProcessing(@Param("id") Long id, @Param("attemptId") String attemptId,
-                                    @Param("now") LocalDateTime now);
 
     /** Current execution sub-procedure PROCESSING — FALED. */
     @Transactional
@@ -113,11 +102,17 @@ public interface ResumeRepository extends JpaRepository<ResumeEntity, Long> {
     @Query("UPDATE ResumeEntity r SET r.analyzeRecoveryCount = r.analyzeRecoveryCount + 1 WHERE r.id = :id")
     int incrementAnalyzeRecoveryCount(@Param("id") Long id);
 
-    /** Manual re-try zero recovery count */
-    @Transactional
     @Modifying
-    @Query("UPDATE ResumeEntity r SET r.analyzeRecoveryCount = 0 WHERE r.id = :id")
-    int resetAnalyzeRecoveryCount(@Param("id") Long id);
+    @Query("UPDATE ResumeEntity r SET r.analyzeStatus = 'PENDING', r.analyzeError = null, "
+        + "r.analyzeAttemptId = null, r.analyzeRecoveryCount = 0, r.analyzeUpdatedAt = :now "
+        + "WHERE r.id = :id")
+    int resetAnalysisForRetry(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    @Modifying
+    @Query("UPDATE ResumeEntity r SET r.resumeText = :resumeText "
+        + "WHERE r.id = :id AND r.analyzeStatus = 'PROCESSING' AND r.analyzeAttemptId = :attemptId")
+    int restoreTextIfAnalysisOwned(@Param("id") Long id, @Param("attemptId") String attemptId,
+        @Param("resumeText") String resumeText);
 
     /** Blocked task scan (with ceiling per round) */
     @Query("SELECT r FROM ResumeEntity r WHERE r.analyzeStatus = :status AND r.analyzeUpdatedAt < :threshold ORDER BY r.analyzeUpdatedAt ASC")

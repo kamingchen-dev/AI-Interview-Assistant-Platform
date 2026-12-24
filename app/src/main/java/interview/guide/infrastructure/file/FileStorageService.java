@@ -26,6 +26,7 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
@@ -110,7 +111,7 @@ public class FileStorageService {
         String originalFilename = file.getOriginalFilename();
         String fileKey = generateFileKey(originalFilename, prefix);
 
-        try {
+        try (InputStream content = file.getInputStream()) {
             PutObjectRequest putRequest = PutObjectRequest.builder()
                     .bucket(storageConfig.getBucket())
                     .key(fileKey)
@@ -118,11 +119,11 @@ public class FileStorageService {
                     .contentLength(file.getSize())
                     .build();
 
-            s3Client.putObject(putRequest, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
+            s3Client.putObject(putRequest, RequestBody.fromInputStream(content, file.getSize()));
             log.info("File uploading successful: {} -> {}", originalFilename, fileKey);
             return fileKey;
         } catch (IOException e) {
-            log.error("Could not close temporary folder: %s: {}", e.getMessage(), e);
+            log.error("Could not read the upload stream: fileKey={}", fileKey, e);
             throw new BusinessException(ErrorCode.STORAGE_UPLOAD_FAILED, "File Reading Failed");
         } catch (S3Exception e) {
             log.error("Failed to upload file to RustFS: {}", e.getMessage(), e);
@@ -175,22 +176,19 @@ public class FileStorageService {
             return;
         }
 
-        // Check if files exist and avoid unnecessary deletions
-        if (!fileExists(fileKey)) {
-            log.warn("File does not exist, skip delete: {}", fileKey);
-            return;
-        }
-
         try {
+            // DeleteObject is idempotent. A failed HEAD request must not hide a storage error.
             DeleteObjectRequest deleteRequest = DeleteObjectRequest.builder()
                     .bucket(storageConfig.getBucket())
                     .key(fileKey)
                     .build();
             s3Client.deleteObject(deleteRequest);
             log.info("Document deleted successfully: {}", fileKey);
+        } catch (NoSuchKeyException e) {
+            log.debug("Document is already absent: {}", fileKey);
         } catch (S3Exception e) {
-            log.error("Could not close temporary folder: %s: {} - {}", fileKey, e.getMessage(), e);
-            throw new BusinessException(ErrorCode.STORAGE_DELETE_FAILED, "Could not close temporary folder: %s: " + e.getMessage());
+            log.error("Could not delete stored file: fileKey={}", fileKey, e);
+            throw new BusinessException(ErrorCode.STORAGE_DELETE_FAILED, "Could not delete stored file.", e);
         }
     }
 
@@ -252,7 +250,7 @@ public class FileStorageService {
     private String generateFileKey(String originalFilename, String prefix) {
         LocalDateTime now = LocalDateTime.now();
         String datePath = now.format(DATE_PATH_FORMAT);
-        String uuid = UUID.randomUUID().toString().substring(0, 8);
+        String uuid = UUID.randomUUID().toString();
         String safeName = sanitizeFilename(originalFilename);
         return String.format("%s/%s/%s_%s", prefix, datePath, uuid, safeName);
     }

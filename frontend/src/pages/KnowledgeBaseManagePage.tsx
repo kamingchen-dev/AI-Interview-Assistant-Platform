@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {knowledgeBaseApi, KnowledgeBaseItem, KnowledgeBaseStats, SortOption, VectorStatus,} from '../api/knowledgebase';
 import DeleteConfirmDialog from '../components/DeleteConfirmDialog';
+import PageHeading from '../components/PageHeading';
 
 interface KnowledgeBaseManagePageProps {
   onUpload: () => void;
@@ -116,6 +117,7 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
   const [stats, setStats] = useState<KnowledgeBaseStats | null>(null);
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('time');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -155,30 +157,32 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
   }, [searchKeyword, sortBy, selectedCategory, selectedVectorStatus]);
 
   // Loading data
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const [statsData, kbList, categoryList] = await Promise.all([
-        knowledgeBaseApi.getStatistics(),
-        searchKeyword
-          ? knowledgeBaseApi.search(searchKeyword)
-          : selectedCategory
-          ? knowledgeBaseApi.getByCategory(selectedCategory)
-          : knowledgeBaseApi.getAllKnowledgeBases(sortBy, selectedVectorStatus || undefined),
-        knowledgeBaseApi.getAllCategories(),
-      ]);
+  const loadData = useCallback((signal?: AbortSignal) => Promise.all([
+    knowledgeBaseApi.getStatistics(),
+    searchKeyword
+      ? knowledgeBaseApi.search(searchKeyword)
+      : selectedCategory
+      ? knowledgeBaseApi.getByCategory(selectedCategory)
+      : knowledgeBaseApi.getAllKnowledgeBases(sortBy, selectedVectorStatus || undefined),
+    knowledgeBaseApi.getAllCategories(),
+  ]).then(([statsData, kbList, categoryList]) => {
+      if (signal?.aborted) return;
       setStats(statsData);
       setKnowledgeBases(kbList);
       setCategories(categoryList);
-    } catch (error) {
+      setLoadError(false);
+    }).catch(error => {
+      if (signal?.aborted) return;
       console.error('Failed to load data:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [searchKeyword, sortBy, selectedCategory, selectedVectorStatus]);
+      setLoadError(true);
+    }).finally(() => {
+      if (!signal?.aborted) setLoading(false);
+    }), [searchKeyword, sortBy, selectedCategory, selectedVectorStatus]);
 
   useEffect(() => {
-    loadData();
+    const request = new AbortController();
+    void loadData(request.signal);
+    return () => request.abort();
   }, [loadData]);
 
   // Round: Update every 5 seconds when PENDING or PROCESSING is in state
@@ -286,55 +290,48 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
   // Search Processing
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
+    setLoading(true);
+    setLoadError(false);
     loadData();
   };
 
   return (
     <div className="max-w-7xl mx-auto">
-      {/* Page Title */}
-      <div className="flex items-center justify-between mb-8">
-        <div>
-            <h1 className="text-2xl font-bold text-slate-800 dark:text-white flex items-center gap-3">
-            <Database className="w-7 h-7 text-primary-500" />
-            Knowledge Base
-          </h1>
-            <p className="text-slate-500 dark:text-slate-400 mt-1">Manage documents and check their indexing status.</p>
-        </div>
-        <div className="flex gap-3">
-          <button
-            onClick={onUpload}
-            className="flex items-center gap-2 px-4 py-2 bg-primary-500 text-white rounded-lg hover:bg-primary-600 transition-colors"
-          >
-            <Upload className="w-4 h-4" />
-            Upload Document
-          </button>
-          <button
-            onClick={onChat}
-            className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
-          >
-            <MessageSquare className="w-4 h-4" />
-            Knowledge Chat
-          </button>
-        </div>
-      </div>
+      <PageHeading
+        title="Knowledge Base"
+        description="Manage documents and check their indexing status."
+        icon={<Database className="size-6" />}
+        actions={
+          <>
+            <button type="button" onClick={onUpload} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary-600 px-4 text-sm font-medium text-white transition-colors hover:bg-primary-700">
+              <Upload className="size-4" aria-hidden="true" />
+              Upload Document
+            </button>
+            <button type="button" onClick={onChat} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+              <MessageSquare className="size-4" aria-hidden="true" />
+              Knowledge Chat
+            </button>
+          </>
+        }
+      />
       {/* Statistical Cards */}
       {stats && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <StatCard
             icon={Database}
-            label="Total knowledge base"
+            label="Documents"
             value={stats.totalCount}
             color="bg-primary-500"
           />
           <StatCard
             icon={MessageSquare}
-            label="Total number of questions"
+            label="Questions"
             value={stats.totalQuestionCount}
             color="bg-indigo-500"
           />
           <StatCard
             icon={Eye}
-            label="Total number of visits"
+            label="Views"
             value={stats.totalAccessCount}
             color="bg-emerald-500"
           />
@@ -346,13 +343,16 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
             className="bg-white dark:bg-slate-800 rounded-xl p-4 shadow-sm border border-slate-100 dark:border-slate-700 mb-6">
         <div className="flex flex-wrap items-center gap-4">
           {/* Search Box */}
-          <form onSubmit={handleSearch} className="flex-1 min-w-[200px]">
+          <form onSubmit={handleSearch} className="min-w-0 basis-full md:flex-1">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
-                type="text"
+                type="search"
+                aria-label="Search documents"
                 value={searchKeyword}
                 onChange={(e) => {
+                  setLoading(true);
+                  setLoadError(false);
                   setSearchKeyword(e.target.value);
                   setSelectedCategory(null);
                   setSelectedVectorStatus('');
@@ -366,8 +366,11 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
           {/* Sort Selection */}
           <div className="relative">
             <select
+              aria-label="Sort documents"
               value={sortBy}
               onChange={(e) => {
+                setLoading(true);
+                setLoadError(false);
                 setSortBy(e.target.value as SortOption);
                 setSearchKeyword('');
                 setSelectedCategory(null);
@@ -375,7 +378,7 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
               className="appearance-none pl-4 pr-10 py-2 border border-slate-200 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white dark:bg-slate-700 text-slate-900 dark:text-white cursor-pointer"
             >
               <option value="time">Most recent</option>
-              <option value="size">Sort by Size</option>
+              <option value="size">Largest files</option>
               <option value="access">Most viewed</option>
               <option value="question">Most questions</option>
             </select>
@@ -385,15 +388,18 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
           {/* Classified Filter */}
           <div className="relative">
             <select
+              aria-label="Category"
               value={selectedCategory || ''}
               onChange={(e) => {
+                setLoading(true);
+                setLoadError(false);
                 setSelectedCategory(e.target.value || null);
                 setSearchKeyword('');
                 setSelectedVectorStatus('');
               }}
               className="appearance-none pl-4 pr-10 py-2 border border-slate-200 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white dark:bg-slate-700 text-slate-900 dark:text-white cursor-pointer"
             >
-              <option value="">All</option>
+              <option value="">All categories</option>
               {categories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
@@ -409,6 +415,8 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
               aria-label="Indexing status"
               value={selectedVectorStatus}
               onChange={(e) => {
+                setLoading(true);
+                setLoadError(false);
                 setSelectedVectorStatus(e.target.value as VectorStatus | '');
                 setSearchKeyword('');
                 setSelectedCategory(null);
@@ -430,22 +438,38 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
         <div
             className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
         {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 text-primary-500 animate-spin" />
+          <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500 dark:text-slate-400" role="status">
+            <Loader2 className="size-5 animate-spin text-primary-500" aria-hidden="true" />
+            Loading documents…
           </div>
-        ) : knowledgeBases.length === 0 ? (
-          <div className="text-center py-20">
-            <HardDrive className="w-16 h-16 text-slate-300 mx-auto mb-4" />
-              <p className="text-slate-500 dark:text-slate-400">No knowledge base available</p>
-            <button
-              onClick={onUpload}
-              className="mt-4 text-primary-500 hover:text-primary-600"
-            >
-              Uploading the first knowledge base
+        ) : loadError ? (
+          <div className="px-4 py-12 text-center" role="alert">
+            <p className="font-semibold text-slate-800 dark:text-white">Could not load documents</p>
+            <button type="button" onClick={() => {
+              setLoading(true);
+              setLoadError(false);
+              void loadData();
+            }} className="mt-2 text-sm font-medium text-primary-700 hover:underline dark:text-primary-300">
+              Try again
             </button>
           </div>
+        ) : knowledgeBases.length === 0 ? (
+          <div className="px-4 py-12 text-center">
+            <HardDrive className="mx-auto mb-3 size-6 text-slate-400" aria-hidden="true" />
+            {searchKeyword || selectedCategory || selectedVectorStatus ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400">No documents match these filters.</p>
+            ) : (
+              <>
+                <p className="font-semibold text-slate-800 dark:text-white">No documents yet</p>
+                <button type="button" onClick={onUpload} className="mt-2 text-sm font-medium text-primary-700 hover:underline dark:text-primary-300">
+                  Upload a document
+                </button>
+              </>
+            )}
+          </div>
         ) : (
-          <table className="w-full">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Knowledge base documents">
+          <table className="w-full min-w-[48rem]">
               <thead className="bg-slate-50 dark:bg-slate-700 border-b border-slate-100 dark:border-slate-600">
               <tr>
                   <th className="text-left px-6 py-4 text-sm font-medium text-slate-600 dark:text-slate-300">
@@ -615,6 +639,7 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 
@@ -625,8 +650,8 @@ export default function KnowledgeBaseManagePage({ onUpload, onChat }: KnowledgeB
         itemType="Knowledge Base"
         customMessage={deleteItem && (
           <div className="space-y-2">
-            <p className="break-words">Determines to delete the knowledge base{deleteItem.name}"What is it?"?</p>
-            <p>The original document and the entire question of the interview in this bank will be deleted together and cannot be restored.</p>
+            <p className="break-words">Delete <strong>{deleteItem.name}</strong>?</p>
+            <p>This permanently deletes the document and its interview questions.</p>
             {deleteError && <p role="alert" className="text-sm text-red-500">{deleteError}</p>}
           </div>
         )}
