@@ -152,10 +152,11 @@ test('The current state of treatment is respected when historical analysis is av
 
 test('Resumes support keyboard selection and multi-file drag', async ({ page }) => {
   await page.goto('/upload');
-  await page.getByLabel('Select resume files').focus();
-  const chooser = page.waitForEvent('filechooser');
-  await page.keyboard.press('Enter');
-  await (await chooser).setFiles(file('keyboard.txt'));
+  const input = page.getByLabel('Select resume files', { exact: true });
+  await input.focus();
+  await expect(input).toBeFocused();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), input.press('Enter')]);
+  await chooser.setFiles(file('keyboard.txt'));
   const dataTransfer = await page.evaluateHandle(() => {
     const data = new DataTransfer();
     data.items.add(new File(['Resumes I'], 'drag-1.txt', { type: 'text/plain' }));
