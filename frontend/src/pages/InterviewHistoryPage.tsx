@@ -534,7 +534,7 @@ export default function InterviewHistoryPage({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <StatCard icon={Users} label="Total interviews" value={stats.totalCount} color="bg-primary-500" />
           <StatCard icon={CheckCircle} label="Complete" value={stats.completedCount} color="bg-emerald-500" />
-          <StatCard icon={TrendingUp} label="Average score" value={stats.averageScore} suffix="min" color="bg-indigo-500" />
+          <StatCard icon={TrendingUp} label="Average score" value={stats.averageScore} suffix="/100" color="bg-indigo-500" />
         </div>
       )}
 

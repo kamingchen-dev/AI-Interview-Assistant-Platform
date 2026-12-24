@@ -16,6 +16,7 @@ export interface RagChatSessionListItem {
   messageCount: number;
   knowledgeBaseNames: string[];
   updatedAt: string;
+  updatedAtInstant?: string | null;
   isPinned: boolean;
 }
 

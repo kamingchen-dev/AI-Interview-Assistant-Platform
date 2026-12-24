@@ -56,6 +56,24 @@ test('knowledge chat loads the code highlighter when a saved reply contains a co
   await expect(messages.locator('code.language-bash')).toContainText(command);
 });
 
+test.describe('conversation timestamps', () => {
+  test.use({ timezoneId: 'Asia/Hong_Kong' });
+
+  test('shows the elapsed time when the API server uses a different timezone', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.setFixedTime(new Date('2026-01-12T12:05:00Z'));
+    await loadFixtures(page);
+    await page.route('**/api/rag-chat/sessions', route => ok(route, [{
+      ...session,
+      updatedAt: '2026-01-12T12:00:00',
+      updatedAtInstant: timestamp,
+    }]));
+    await page.goto('/knowledgebase/chat');
+
+    await expect(page.getByRole('button', { name: /^Redis recovery/ })).toContainText('5 min ago');
+  });
+});
+
 const secondSession = { ...session, id: 22, title: 'PostgreSQL notes', messageCount: 1 };
 const secondReply = 'The second conversation keeps its own saved answer.';
 
