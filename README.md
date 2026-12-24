@@ -1,19 +1,68 @@
 # AI Interview Assistant Platform
 
-A local interview practice workspace for reviewing resumes, running mock interviews, and asking questions about uploaded study materials. Spring Boot handles document processing and interview state, Redis Streams runs background jobs, and PostgreSQL with pgvector powers retrieval-augmented generation (RAG).
+A local workspace for reviewing resumes, practising interviews, and asking questions about uploaded study documents. This portfolio adaptation of [Snailclimb/interview-guide](https://github.com/Snailclimb/interview-guide) focuses on reliable resume processing across PostgreSQL, Redis Streams, and S3, with integration tests that exercise all three.
 
-This English-language portfolio edition adapts [Snailclimb/interview-guide](https://github.com/Snailclimb/interview-guide/tree/cda5af3bb18f65d1fe7e694f1fcad89eac80ce73). See [Engineering Improvements in This Portfolio Version](#engineering-improvements-in-this-portfolio-version) for the verified changes.
+[![Java 21](https://img.shields.io/badge/Java-21-4c51bf?logo=openjdk&logoColor=white)](#technology-stack)
+[![Spring Boot 4.1.0](https://img.shields.io/badge/Spring%20Boot-4.1.0-6DB33F?logo=springboot&logoColor=white)](#technology-stack)
+[![Build and test on main](https://github.com/kamingchen-dev/AI-Interview-Assistant-Platform/actions/workflows/backend-ci.yml/badge.svg?branch=main&event=push)](https://github.com/kamingchen-dev/AI-Interview-Assistant-Platform/actions/workflows/backend-ci.yml)
+[![AGPL-3.0 license](https://img.shields.io/badge/License-AGPL--3.0-64748b)](LICENSE)
 
-- **Resume review** — Upload PDF, DOCX, DOC, or TXT files, follow analysis progress, and export feedback as a PDF.
-- **Text mock interviews** — Practise by technical track or job description and review the resulting feedback.
-- **Voice mock interviews** — Practise with a microphone, live transcription, and spoken replies through a configured speech provider.
-- **Knowledge base** — Index study documents, ask questions with streamed answers and source references, and generate questions for document-based mock interviews.
-- **Interview calendar** — Create and update appointments and track their status.
-- **AI provider settings** — Configure chat and embedding providers for the local application.
+[Engineering improvements](#engineering-improvements-in-this-portfolio-version) · [Quick Start](#quick-start) · [Demo walkthrough](#demo-walkthrough)
 
-![The running English mock interview screen with the Java Backend track selected](demo/mock-interview.jpg)
+## Screenshots
 
-## Backend architecture
+![Desktop resume analysis for fictional candidate Alex Morgan, showing the score breakdown, feedback, and PDF export](demo/resume-analysis-report.jpg)
+
+<details>
+<summary>Knowledge Chat, mock interviews, and interview scheduling</summary>
+
+**Knowledge Chat on a compact screen**
+
+![Knowledge Chat at 630 pixels with a Redis Streams answer, its source reference, and the question field](demo/knowledge-chat-mobile.jpg)
+
+**Mock interview setup**
+
+![Desktop mock interview setup with the Java Backend track selected](demo/mock-interview.jpg)
+
+**Interview scheduling**
+
+![Desktop weekly interview calendar with three fictional appointments and their time slots](demo/interview-schedule-calendar.jpg)
+
+</details>
+
+The screenshots show the running app with fictional data. The resume report and chat response use a local model test fixture.
+
+## Core Features
+
+- **Resume review** supports PDF, DOCX, DOC, and TXT uploads, background analysis, and PDF report export.
+- **Mock interviews** support text practice by technical track or job description. Voice practice uses a configured speech provider.
+- **Knowledge base and RAG chat** index uploaded documents and stream answers with references to retrieved excerpts.
+- **Interview scheduling** tracks appointments, and **provider settings** configure the local application's chat and embedding models.
+
+## Engineering Improvements in This Portfolio Version
+
+| Area | Change and verification |
+| --- | --- |
+| Concurrent resume uploads | Use the existing unique hash constraint and a row-locked lookup to return the committed resume to duplicate requests. Only the winning insert queues analysis. Each rejected insert attempts to remove its own S3 object. Four simultaneous HTTP uploads verified one resume ID, one retained object, and one initial Redis task. [Upload service](app/src/main/java/interview/guide/modules/resume/service/ResumeUploadService.java) · [Integration tests](app/src/test/java/interview/guide/modules/resume/service/ResumeUploadServiceIntegrationTest.java) |
+| Reports, retries, and deletion | Commit the report and completed status in one PostgreSQL transaction under the active attempt lock. Recovery tests cover stale attempts, prior reports remain available after failed reanalysis, and S3 cleanup follows the database delete commit. [Persistence service](app/src/main/java/interview/guide/modules/resume/service/ResumePersistenceService.java) · [Resume browser tests](frontend/e2e/resume-review.spec.ts) |
+| Model output validation | Reject malformed JSON, missing fields, invalid score ranges or totals, and invalid suggestions before persisting a report. Exercise both rejected responses and successful retries. [Grading service](app/src/main/java/interview/guide/modules/resume/service/ResumeGradingService.java) · [Grading tests](app/src/test/java/interview/guide/modules/resume/service/ResumeGradingServiceTest.java) |
+| Document parsing | Upgrade Tika from 2.9.2 to 3.4.0. Add PDF and DOCX parsing and MIME checks, plus character-budget and timeout regressions. A Compose smoke test also exercised legacy DOC uploads. [Parsing tests](app/src/test/java/interview/guide/infrastructure/file/DocumentParseIntegrationTest.java) |
+| Responsive frontend | Keep the Knowledge Chat composer and citations usable across five viewport widths, cancel superseded conversation requests, show linked mock interview counts, and keep late appointments visible in the calendar. [Chat browser tests](frontend/e2e/knowledgebase-chat.spec.ts) · [Calendar browser tests](frontend/e2e/interview-schedule.spec.ts) |
+| Docker and CI | Package the English edition for local use, switch RustFS to 1.1.0, bind published ports to loopback, and let Nginx reconnect when the API returns. Adapt the upstream CI to Java 21, validate Compose, and run the full Chromium suite. [Compose](docker-compose.yml) · [CI workflow](.github/workflows/backend-ci.yml) |
+
+## Technology Stack
+
+| Layer | Technologies |
+| --- | --- |
+| Backend | Java 21, Spring Boot 4.1.0, Spring AI 2.0.0, Gradle 9.6.1 |
+| Data and messaging | PostgreSQL 16, pgvector, Flyway, Redis 7, Redis Streams, Redisson 4.0.0 |
+| Documents and storage | Apache Tika 3.4.0, RustFS 1.1.0 (S3-compatible), iText 8.0.5 |
+| Frontend | React 18.3, TypeScript 5.6, Vite 5.4, Tailwind CSS 4.1 |
+| Infrastructure | Docker Compose, Nginx, GitHub Actions |
+
+## Architecture
+
+The API validates uploads, stores originals in RustFS, and commits records to PostgreSQL before submitting background jobs. Redis Streams workers run resume grading and document indexing. Knowledge Chat retrieves passages from pgvector and streams answers with source references.
 
 ```mermaid
 flowchart LR
@@ -31,28 +80,13 @@ flowchart LR
     API -->|"rewrite questions and generate answers"| Models
 ```
 
-| Layer | Stack |
-| --- | --- |
-| API and AI | Java 21, Spring Boot 4.1.0, Spring AI 2.0.0, Gradle 9.6.1 |
-| Data and jobs | PostgreSQL 16 with pgvector, Flyway, Redis 7, Redisson 4.0.0 |
-| Documents | RustFS 1.1.0, Apache Tika 3.4.0, iText 8.0.5 |
-| Browser | React 18.3, TypeScript 5.6, Vite 5.4, Tailwind CSS 4.1, Nginx |
+[Backend architecture](ARCHITECTURE.md) covers transaction boundaries, attempt ownership, recovery, and retrieval policy.
 
-### Core workflows
+## Quick Start
 
-1. **Resume upload and deduplication.** After checking size and MIME type, the upload service looks up a SHA-256 hash. The existing PostgreSQL unique constraint decides concurrent inserts. After a rejected insert, a losing request attempts to delete its own S3 object, then locks and updates the existing row in a separate transaction.
-2. **Asynchronous resume analysis.** The committed resume ID goes to Redis Streams. The consumer claims an attempt in PostgreSQL and commits its report with the completed status in one transaction. Redis can reclaim idle deliveries, and scheduled jobs recover stalled records.
-3. **Document ingestion.** A background worker downloads the original from RustFS, parses it with Tika, splits the text, and embeds the chunks. An atomic database write publishes the completed vector index for the document.
-4. **RAG retrieval.** The query service can rewrite a follow-up using chat history. It uses the original question's length to select a retrieval limit and similarity threshold, searches within the selected documents, and streams an answer with matching source labels.
-5. **AI grading validation.** A typed response checks integer scores, five dimension limits, and the total before a report can be stored. Invalid output follows the bounded structured-response retry path.
+Use a current Docker Desktop release or Docker Engine 28 or later with the `docker compose` plugin. The Docker images supply Java and Node.js. For host builds and tests, install **JDK 21**, **Node.js 24**, and **pnpm 11.25.0**.
 
-See [Backend architecture and trade-offs](ARCHITECTURE.md) for source links, transaction boundaries, and recovery details.
-
-## Run locally
-
-Use a current Docker Desktop or Docker Engine 28 or newer with Docker Compose v2. The images include Java and Node.js. For host builds and tests, install **JDK 21**, **Node.js 24**, and **pnpm 11.25.0**.
-
-1. Clone the repository and create the local environment file.
+1. Clone the repository and create a local copy of the [environment template](.env.example).
 
    ```sh
    git clone https://github.com/kamingchen-dev/AI-Interview-Assistant-Platform.git
@@ -60,8 +94,17 @@ Use a current Docker Desktop or Docker Engine 28 or newer with Docker Compose v2
    test -e .env || cp .env.example .env
    ```
 
-2. Set `AI_BAILIAN_API_KEY`, `AI_BAILIAN_BASE_URL`, `AI_MODEL`, and `AI_EMBEDDING_MODEL` for your provider. Use a 1,024-dimensional embedding model. Set a database password and RustFS credentials, then run `openssl rand -hex 32` twice to generate separate values for `APP_AI_CONFIG_ENCRYPTION_KEY` and `RUSTFS_RPC_SECRET`. Keep these values in your local `.env`.
-3. Build and start the stack, then open [http://localhost:8088](http://localhost:8088). Adjust the commands if you change `WEB_PORT` or `API_PORT`.
+2. Set these values in your local `.env`.
+
+   | Purpose | Settings |
+   | --- | --- |
+   | Chat and embeddings | `AI_BAILIAN_BASE_URL`, `AI_BAILIAN_API_KEY`, `AI_MODEL`, and `AI_EMBEDDING_MODEL`. Use an OpenAI-compatible `/v1` endpoint and a 1,024-dimensional embedding model. |
+   | Database and object storage | `POSTGRES_PASSWORD`, `RUSTFS_ACCESS_KEY`, and `RUSTFS_SECRET_KEY`. Compose supplies the internal PostgreSQL and RustFS endpoints. |
+   | Installation secrets | Run `openssl rand -hex 32` twice and use a separate value for each of `APP_AI_CONFIG_ENCRYPTION_KEY` and `RUSTFS_RPC_SECRET`. |
+
+   Docker Desktop containers can reach a model server running on the host at `host.docker.internal`. For voice practice, configure `APP_VOICE_ASR_API_KEY`, `APP_VOICE_TTS_API_KEY`, and the matching `APP_VOICE_ASR_URL` and `APP_VOICE_TTS_URL` as needed.
+
+3. Start the stack and check the API.
 
    ```sh
    docker compose config --quiet
@@ -70,31 +113,25 @@ Use a current Docker Desktop or Docker Engine 28 or newer with Docker Compose v2
    curl --fail --retry 8 --retry-all-errors http://127.0.0.1:8080/actuator/health
    ```
 
-The app is designed for a trusted local user. The provided stack publishes the web and API ports on loopback and keeps PostgreSQL, Redis, and RustFS inside the Compose network. The application has no account or ownership layer. Run `docker compose stop` to stop the services and keep the local data.
+Open [localhost:8088](http://localhost:8088). If you set `WEB_PORT` or `API_PORT`, use the corresponding port in the browser or health check. The default stack publishes both ports on loopback and keeps PostgreSQL, Redis, and RustFS inside the Compose network. Use `docker compose stop` to pause the stack and retain its data.
 
-A local OpenAI-compatible server can supply chat, streaming, JSON responses, and embeddings. Use its `/v1` base URL and model IDs in `.env`. Docker Desktop can reach a host model server at `host.docker.internal`. Voice interviews also need microphone permission and working speech recognition and synthesis credentials. Configure `APP_VOICE_ASR_API_KEY`, `APP_VOICE_TTS_API_KEY`, and the corresponding regional URLs if needed.
+## Demo Walkthrough
 
-| Configuration | Environment variables |
-| --- | --- |
-| Chat and 1,024-dimensional embeddings | `AI_BAILIAN_BASE_URL`, `AI_BAILIAN_API_KEY`, `AI_MODEL`, `AI_EMBEDDING_MODEL` |
-| Local credentials | `POSTGRES_PASSWORD`, `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` |
-| Required installation secrets | `APP_AI_CONFIG_ENCRYPTION_KEY`, `RUSTFS_RPC_SECRET` |
-| Loopback ports | `WEB_PORT` (8088), `API_PORT` (8080) |
+1. In **Resume Review**, upload [Alex Morgan's fictional resume](demo/alex-morgan-resume.txt). Open the completed analysis and select **Export Analysis Report**.
+2. In **Knowledge Base**, upload the [Redis Streams study note](demo/redis-streams.md). After indexing, select it in **Knowledge Chat** and ask “When can a worker reclaim an abandoned message?” The sample answer cites the note's 45-second threshold.
+3. In **Mock Interview**, choose **Java Backend** and start a text interview. Complete it and open its feedback under **Interview History**.
+4. In **Interview Schedule**, add a fictional appointment and reopen it from the calendar.
 
-The [environment template](.env.example) lists the local and development defaults.
+## Testing and CI
 
-## Demo with fictional data
+The verified Java 21 run passed **995 backend tests**, with **35 disabled cases skipped**. The frontend passed **34 unit tests**, **35 Chromium E2E tests**, TypeScript checking, and the production build. The [Build and test workflow](.github/workflows/backend-ci.yml) runs the Gradle build, validates Compose, installs the frontend from the frozen lockfile, and runs its build and test suites.
 
-1. In **Resume Review**, upload [alex-morgan-resume.txt](demo/alex-morgan-resume.txt). Open the completed report and export it as PDF.
-2. In **Knowledge Base**, upload [redis-streams.md](demo/redis-streams.md). Once indexing finishes, select it in **Knowledge Chat** and ask “When can a worker reclaim an abandoned message?” The example document specifies **45 seconds**.
-3. In **Mock Interview**, choose **Java Backend**. Complete a text interview and open its report from **Interview History**.
-4. In **Interview Schedule**, add an appointment and reopen it from the calendar.
+[Testcontainers integration tests](app/src/test/java/interview/guide/modules/resume/service/ResumeUploadServiceIntegrationTest.java) use PostgreSQL, Redis, RustFS, and a local model stub. Browser regressions cover Knowledge Chat at 390, 630, 768, 1024, and 1440 CSS pixels, stale conversation requests, report visibility during failed reanalysis, and evening appointments. A separate Compose run verified resume uploads and PDF export, citation streaming, text interview evaluation, and scheduling against the running app with a local model fixture.
 
-![Knowledge Chat at 630 pixels, showing an answer, its source, and the question field](demo/knowledge-chat-mobile.jpg)
+<details>
+<summary>Host test and configuration commands</summary>
 
-The chat screenshot was captured from the running Compose app with the fictional study document and a local model fixture.
-
-## Build and test
+Run from the repository root with Docker running for the integration cases.
 
 ```sh
 ./gradlew :app:test --rerun-tasks --no-daemon
@@ -107,19 +144,13 @@ pnpm --dir frontend exec playwright install chromium
 VITE_API_BASE_URL='' pnpm --dir frontend run test:e2e
 ```
 
-The Java 21 backend check passed 995 tests and skipped 35 disabled cases. The suite includes Docker-backed Redis, PostgreSQL, and RustFS tests and Tika integration tests. The frontend passed TypeScript, the Vite production build, 34 Node unit tests, and 35 Chromium Playwright tests. The browser regressions cover Knowledge Chat at 390, 630, 768, 1024, and 1440 CSS pixels, including switching conversations during a request. They also check that the schedule controls fit and late appointments appear at 390 and 1024 CSS pixels. The default suites use test doubles for model calls. Live AI evaluation is opt-in.
-
-A focused resume regression starts PostgreSQL, Redis, and RustFS 1.1.0 with Testcontainers. It uses temporary storage, dynamically assigned ports, and a local Spring AI model stub. Start Docker and run from the repository root.
+Run the focused resume integration regression from the repository root.
 
 ```sh
 ./gradlew :app:test --tests '*ResumeUploadServiceIntegrationTest' --rerun-tasks --no-daemon
 ```
 
-The test sends four simultaneous HTTP uploads and waits until all four objects have been written before allowing the competing inserts. It checks the shared resume ID, database and Redis counts, access counter, and the remaining object's SHA-256. Other cases verify that failed reanalysis preserves history, that reporting and completion roll back together, and that S3 deletion follows database commit. Docker-dependent cases are reported as skipped when Docker is unavailable. [Integration regression](app/src/test/java/interview/guide/modules/resume/service/ResumeUploadServiceIntegrationTest.java)
-
-A separate clean Docker run exercised real PostgreSQL, Redis, RustFS, and the built web and API images. With an OpenAI-compatible local test fixture it verified PDF, DOCX, DOC, and TXT resume uploads, concurrent deduplication, report export and rejection of invalid scores. It also covered pgvector indexing and source references over SSE, text interview evaluation, and scheduling.
-
-To validate both Compose templates with disposable values, run these commands from the repository root.
+Validate the templates with disposable placeholders.
 
 ```sh
 APP_AI_CONFIG_ENCRYPTION_KEY=compose-validation-placeholder \
@@ -131,31 +162,19 @@ RUSTFS_RPC_SECRET=compose-validation-placeholder \
   docker compose --env-file .env.example -f docker-compose.dev.yml config --quiet
 ```
 
-## Known limitations
+</details>
 
-- This is a single-user local demo. Upload trusted sample files because Tika runs in the application process. A configured external model provider receives the text required by each AI operation.
-- The release checks use scripted model responses. Model answer quality, live speech recognition, and live speech synthesis remain outside that verification.
-- PostgreSQL, Redis, and S3 commit independently. Redis deliveries or model calls can repeat after interruptions. An uncertain commit or failed S3 cleanup can leave an object for manual reconciliation.
-- The full ESLint scan still reports legacy issues outside the edited frontend files. Vite reports a size advisory for the syntax-highlighting bundle, which loads when a reply displays a code block.
+## Known Limitations
 
-## Engineering Improvements in This Portfolio Version
+- The application is a trusted single-user demo without an account or ownership layer. Tika parses files in the application process, and configured model providers receive the text needed for AI operations.
+- PostgreSQL, Redis, and S3 commit independently. Redis deliveries and model calls can repeat, and uncertain commits or failed object cleanup can require manual reconciliation.
+- The release tests use scripted model responses. Real-world model quality and live speech recognition and synthesis remain outside the verified coverage.
+- The full ESLint scan reports inherited findings. Vite flags the size of the syntax-highlighting bundle, which loads when a reply contains a code block.
 
-| Change | Implementation and verification |
-| --- | --- |
-| Concurrent resume uploads | Used the existing hash uniqueness constraint with a row-locked duplicate lookup and recovery after an insert conflict. The losing request cleans up its own S3 object and returns the committed resume ID. [Upload service](app/src/main/java/interview/guide/modules/resume/service/ResumeUploadService.java) · [Docker integration tests](app/src/test/java/interview/guide/modules/resume/service/ResumeUploadServiceIntegrationTest.java) |
-| Analysis history and deletion | Committed a report and its completed status under the attempt lock. Protected prior reports and access counts on retry, kept saved reports available in the UI, and moved original-file deletion after relational commit. [Persistence service](app/src/main/java/interview/guide/modules/resume/service/ResumePersistenceService.java) · [Resume browser tests](frontend/e2e/resume-review.spec.ts) |
-| Resume grading validation | Enforced the existing five-part rubric and strict JSON types before persistence. Regression tests exercise score bounds, totals, malformed fields, and retries through Spring AI. [Grading service](app/src/main/java/interview/guide/modules/resume/service/ResumeGradingService.java) · [Grading tests](app/src/test/java/interview/guide/modules/resume/service/ResumeGradingServiceTest.java) |
-| Document parsing compatibility | Upgraded Apache Tika from 2.9.2 to 3.4.0. Added automated PDF and DOCX parsing and MIME checks, plus character-budget and timeout regressions. The suite also exercises TXT, and a separate Docker smoke test verified legacy DOC. [Parser](app/src/main/java/interview/guide/infrastructure/file/DocumentParseService.java) · [Parsing tests](app/src/test/java/interview/guide/infrastructure/file/DocumentParseIntegrationTest.java) |
-| Local infrastructure | Restricted published ports to loopback and replaced the RustFS release candidate with stable 1.1.0. Verified S3 operations on a fresh volume and read the fixtures from a copy of a release-candidate volume. [Main Compose](docker-compose.yml) · [Development Compose](docker-compose.dev.yml) · [Storage tests](app/src/test/java/interview/guide/infrastructure/file/FileStorageServiceTest.java) |
-| Responsive frontend | Kept chat, citations and the composer accessible across five viewport widths. The resume list now shows linked mock interview counts, and the calendar displays late appointments. [Knowledge Chat browser tests](frontend/e2e/knowledgebase-chat.spec.ts) · [Calendar browser test](frontend/e2e/interview-schedule.spec.ts) |
-| Reproducible portfolio setup | Packaged the English frontend and backend for Docker, moved the build to Java 21, and added CI, fictional samples, and clean-clone verification. [GitHub Actions](.github/workflows/backend-ci.yml) · [Demo data](demo/) |
+## Upstream Attribution and License
+
+This English-language portfolio adaptation is based on [Snailclimb/interview-guide at `cda5af3bb18f65d1fe7e694f1fcad89eac80ce73`](https://github.com/Snailclimb/interview-guide/tree/cda5af3bb18f65d1fe7e694f1fcad89eac80ce73). The upstream authors and contributors built the original interface, mock interviews, scheduling, and provider settings. The inherited backend includes Tika parsing, embedded-resource filtering and text cleaning, SHA-256 deduplication, Spring AI Advisors and tool calling, Redis Streams processing, and 1,024-dimensional pgvector/HNSW retrieval with query rewriting and dynamic Top-K. The [engineering improvements](#engineering-improvements-in-this-portfolio-version) describe the work added in this edition.
+
+[AGPL-3.0 license](LICENSE) · [Source and copyright notices](NOTICE.md) · [Font licenses](app/src/main/resources/fonts/README.md)
 
 Codex assisted with implementation and verification.
-
-## Upstream Project and Attribution
-
-[Snailclimb/interview-guide](https://github.com/Snailclimb/interview-guide) is the original project. This version is a portfolio adaptation of upstream commit [`cda5af3bb18f65d1fe7e694f1fcad89eac80ce73`](https://github.com/Snailclimb/interview-guide/tree/cda5af3bb18f65d1fe7e694f1fcad89eac80ce73).
-
-The upstream authors and contributors built the original React interface, text and voice interviews, interview scheduling, question generation, and provider settings. The inherited backend includes Apache Tika parsing, resume deduplication with SHA-256 and a PostgreSQL unique constraint, Redis Streams producers and consumers, pgvector indexing, query rewriting, and Top-K retrieval. Resume MIME checks, upload size limits, embedded resource exclusions, extracted-text limits, and parser timeouts are also inherited.
-
-The repository retains the [AGPL-3.0 license](LICENSE), [source notices](NOTICE.md), and [individual font notices](app/src/main/resources/fonts/README.md).
