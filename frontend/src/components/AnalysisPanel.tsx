@@ -4,16 +4,24 @@ import RadarChart from './RadarChart';
 import ScoreProgressBar from './ScoreProgressBar';
 import {formatDateTime} from '../utils/date';
 import {AlertCircle, CheckCircle2, Clock, Download, Loader2, RefreshCw, Target, TrendingUp,} from 'lucide-react';
-import type {AnalyzeStatus} from '../api/history';
+import type {AnalysisItem, AnalyzeStatus} from '../api/history';
+import type {Suggestion} from '../types/resume';
 
 interface AnalysisPanelProps {
-  analysis: any;
+  analysis?: AnalysisItem;
   analyzeStatus?: AnalyzeStatus;
   analyzeError?: string;
   onExport: () => void;
   exporting: boolean;
   onReanalyze?: () => void;
   reanalyzing?: boolean;
+}
+
+function isSuggestion(value: unknown): value is Suggestion {
+  if (typeof value !== 'object' || value === null) return false;
+  const { priority, category, issue, recommendation } = value as Partial<Suggestion>;
+  return (priority === 'High' || priority === 'Medium' || priority === 'Low')
+    && typeof category === 'string' && typeof issue === 'string' && typeof recommendation === 'string';
 }
 
 /**
@@ -77,11 +85,11 @@ export default function AnalysisPanel({
   const suggestionsByPriority = useMemo(() => {
     if (!analysis?.suggestions) return { high: [], medium: [], low: [] };
 
-    const suggestions = analysis.suggestions;
+    const suggestions = analysis.suggestions.filter(isSuggestion);
     return {
-      high: suggestions.filter((s: any) => s.priority === 'High'),
-      medium: suggestions.filter((s: any) => s.priority === 'Medium'),
-      low: suggestions.filter((s: any) => s.priority === 'Low')
+      high: suggestions.filter(s => s.priority === 'High'),
+      medium: suggestions.filter(s => s.priority === 'Medium'),
+      low: suggestions.filter(s => s.priority === 'Low')
     };
   }, [analysis]);
 
@@ -123,26 +131,12 @@ export default function AnalysisPanel({
     return colors[category] || 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300';
   };
 
-  // Test the validity of the analysis
-  const hasErrorKeywords = analysis?.summary && (
-    analysis.summary.includes('I/O error') ||
-    analysis.summary.includes('An error occurred during analysis') ||
-    analysis.summary.includes('Resume analysis failed') ||
-    analysis.summary.includes('Remote host terminated') ||
-    analysis.summary.includes('handshake')
-  );
-  const isAnalysisValid = analysis &&
-    analysis.overallScore >= 10 &&
-    analysis.summary &&
-    !hasErrorKeywords;
-
-  // To determine whether it's "analysed" or not.
   const isProcessing = analyzeStatus === 'PENDING' ||
     analyzeStatus === 'PROCESSING' ||
     (analyzeStatus === undefined && !analysis);
+  const hasFailed = analyzeStatus === 'FAILED';
 
-  // Processing state in analysis
-  if (isProcessing) {
+  if (isProcessing && !analysis) {
     const isExplicitProcessing = analyzeStatus === 'PROCESSING';
     return (
         <div className="bg-white dark:bg-slate-800 rounded-2xl p-12 text-center">
@@ -160,27 +154,30 @@ export default function AnalysisPanel({
           <p className="text-slate-500 dark:text-slate-400 mb-4">
           {isExplicitProcessing
             ? 'Please wait. AI is in the process of analysing your resume in depth.'
-            : 'Resumed successfully uploaded, beginning analysis of AI'}
+            : 'Your resume is queued for analysis.'}
         </p>
           <p className="text-sm text-slate-400 dark:text-slate-500">Page will automatically refresh the analysis</p>
       </div>
     );
   }
 
-  // Process analysis failed
-  if (analyzeStatus === 'FAILED' || !isAnalysisValid) {
+  if (!analysis) {
     return (
         <div className="bg-white dark:bg-slate-800 rounded-2xl p-12 text-center">
           <div
               className="w-16 h-16 mx-auto mb-6 bg-red-100 dark:bg-red-900/50 rounded-full flex items-center justify-center">
             <AlertCircle className="w-8 h-8 text-red-500 dark:text-red-400"/>
         </div>
-          <h3 className="text-xl font-semibold text-slate-700 dark:text-slate-300 mb-2">Analysis Failed</h3>
-          <p className="text-slate-500 dark:text-slate-400 mb-4">AI service is not available for the time being. Please try again later.</p>
-        {(analyzeError || analysis?.summary) && (
+          <h3 className="text-xl font-semibold text-slate-700 dark:text-slate-300 mb-2">
+            {hasFailed ? 'Analysis failed' : 'No analysis report available'}
+          </h3>
+          <p className="text-slate-500 dark:text-slate-400 mb-4">
+            {hasFailed ? 'Try analyzing your resume again.' : 'Run analysis to generate a report.'}
+          </p>
+        {analyzeError && (
             <div
                 className="mt-4 p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg text-left mb-4">
-              <p className="text-sm text-red-600 dark:text-red-400">{analyzeError || analysis.summary}</p>
+              <p className="text-sm text-red-600 dark:text-red-400">{analyzeError}</p>
           </div>
         )}
         {onReanalyze && (
@@ -204,9 +201,22 @@ export default function AnalysisPanel({
   const contentScore = analysis.contentScore || 0;
   const structureScore = analysis.structureScore || 0;
   const expressionScore = analysis.expressionScore || 0;
+  const suggestionCount = suggestionsByPriority.high.length
+    + suggestionsByPriority.medium.length + suggestionsByPriority.low.length;
 
   return (
     <div className="space-y-6">
+      {hasFailed && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
+          <p>The latest analysis failed. Your last saved report is shown below.</p>
+          {analyzeError && <p className="mt-1">{analyzeError}</p>}
+        </div>
+      )}
+      {isProcessing && (
+        <p role="status" className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+          A new analysis is in progress. Your last saved report is shown below.
+        </p>
+      )}
       {/* Core evaluation and radar maps */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Core evaluations */}
@@ -225,7 +235,7 @@ export default function AnalysisPanel({
               {onReanalyze && (
                 <motion.button
                   onClick={onReanalyze}
-                  disabled={reanalyzing}
+                  disabled={reanalyzing || isProcessing}
                   className="px-4 py-2 border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-600 transition-all disabled:opacity-50 flex items-center gap-2"
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
@@ -250,7 +260,7 @@ export default function AnalysisPanel({
           <div
               className="bg-gradient-to-br from-emerald-50 dark:from-emerald-900/30 to-green-50 dark:to-slate-800 rounded-xl p-6">
             <p className="text-lg text-slate-800 dark:text-white leading-relaxed mb-6">
-              {analysis.summary || 'Candidates have a solid technical base and experience with large project structures.'}
+              {analysis.summary || 'No summary was recorded for this report.'}
             </p>
 
             <div className="grid grid-cols-2 gap-4 mb-4">
@@ -268,11 +278,11 @@ export default function AnalysisPanel({
               </div>
             </div>
 
-            {/* Advantage label */}
+            {/* Strengths */}
             {analysis.strengths && analysis.strengths.length > 0 && (
                 <div className="bg-white dark:bg-slate-800 rounded-xl p-4">
                   <span
-                      className="text-sm font-semibold text-emerald-600 dark:text-emerald-400 block mb-3">Bright spot of advantage</span>
+                      className="text-sm font-semibold text-emerald-600 dark:text-emerald-400 block mb-3">Strengths</span>
                 <div className="flex flex-wrap gap-2">
                   {analysis.strengths.map((s: string, i: number) => (
                       <span key={i}
@@ -353,7 +363,7 @@ export default function AnalysisPanel({
           <CheckCircle2 className="w-5 h-5" />
           <span className="font-semibold">Suggestions</span>
           <span className="text-sm text-slate-400 dark:text-slate-500">
-            ({analysis.suggestions?.length || 0} Article)
+            ({suggestionCount})
           </span>
         </div>
 
@@ -394,7 +404,7 @@ export default function AnalysisPanel({
             />
           )}
 
-          {analysis.suggestions?.length === 0 && (
+          {suggestionCount === 0 && (
               <div className="text-center py-8 text-slate-500 dark:text-slate-400">No suggestions available</div>
           )}
         </div>
@@ -413,7 +423,7 @@ function SuggestionSection({
   delay
 }: {
   priority: string;
-  suggestions: any[];
+  suggestions: Suggestion[];
   getPriorityColor: (p: string) => string;
   getPriorityBadgeColor: (p: string) => string;
   getCategoryColor: (c: string) => string;
@@ -448,7 +458,7 @@ function SuggestionSection({
         <div className={`flex-1 h-px ${colors.border}`}></div>
       </div>
       <div className="space-y-3">
-        {suggestions.map((s: any, i: number) => (
+        {suggestions.map((s, i) => (
             <motion.div
             key={`${priority}-${i}`}
             className={`p-4 rounded-xl border-2 ${getPriorityColor(priority)}`}
@@ -466,7 +476,7 @@ function SuggestionSection({
             </div>
             <div className="mb-2">
               <p className="font-semibold text-slate-900 dark:text-white mb-1">{s.issue || 'Problem description'}</p>
-              <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">{s.recommendation || s}</p>
+              <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">{s.recommendation}</p>
             </div>
           </motion.div>
         ))}

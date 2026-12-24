@@ -1,5 +1,7 @@
 package interview.guide.modules.resume.service;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import interview.guide.common.ai.LlmProviderRegistry;
 import interview.guide.common.ai.StructuredOutputInvoker;
 import interview.guide.common.exception.BusinessException;
@@ -14,6 +16,10 @@ import org.springframework.ai.chat.prompt.PromptTemplate;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -21,10 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Curricula vitae rating service
- * Rating and recommendation of curriculum vitae using Spring AI to call LLM
- */
+/** Generates and validates structured resume feedback with Spring AI. */
 @Service
 public class ResumeGradingService {
 
@@ -41,9 +44,15 @@ public class ResumeGradingService {
         int overallScore,
         ScoreDetailDTO scoreDetail,
         String summary,
-        List<String> strengths,
-        List<SuggestionDTO> suggestions
-    ) {}
+        @JsonSetter(contentNulls = Nulls.FAIL) List<String> strengths,
+        @JsonSetter(contentNulls = Nulls.FAIL) List<SuggestionDTO> suggestions
+    ) {
+        ResumeAnalysisResponseDTO {
+            if (scoreDetail == null || overallScore != scoreDetail.total()) {
+                throw new IllegalArgumentException("The overall score must equal the sum of the five scores.");
+            }
+        }
+    }
 
     private record ScoreDetailDTO(
         int contentScore,
@@ -51,7 +60,25 @@ public class ResumeGradingService {
         int skillMatchScore,
         int expressionScore,
         int projectScore
-    ) {}
+    ) {
+        ScoreDetailDTO {
+            requireScoreInRange(contentScore, 15, "contentScore");
+            requireScoreInRange(structureScore, 15, "structureScore");
+            requireScoreInRange(skillMatchScore, 20, "skillMatchScore");
+            requireScoreInRange(expressionScore, 10, "expressionScore");
+            requireScoreInRange(projectScore, 40, "projectScore");
+        }
+
+        private static void requireScoreInRange(int score, int maximum, String field) {
+            if (score < 0 || score > maximum) {
+                throw new IllegalArgumentException(field + " must be between 0 and " + maximum + ".");
+            }
+        }
+
+        private int total() {
+            return contentScore + structureScore + skillMatchScore + expressionScore + projectScore;
+        }
+    }
 
     private record SuggestionDTO(
         String category,
@@ -75,21 +102,22 @@ public class ResumeGradingService {
             resourceLoader.getResource(properties.getUserPromptPath())
                 .getContentAsString(StandardCharsets.UTF_8)
         );
-        this.outputConverter = new BeanOutputConverter<>(ResumeAnalysisResponseDTO.class);
+        // Apply strict decoding only to incoming resume reports, including when schema validation is disabled.
+        var gradingMapper = JsonMapper.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
+                DeserializationFeature.FAIL_ON_NULL_CREATOR_PROPERTIES,
+                DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
+                DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+            .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+            .build();
+        this.outputConverter = new BeanOutputConverter<>(ResumeAnalysisResponseDTO.class, gradingMapper);
     }
 
     /**
-     * Analysis of curriculum vitae and return of ratings and recommendations
-     *
-     * <p>Throw it up when you fail. {@link BusinessException}（{@code RESUME_ANALYSIS_FAILED}），
-     * No downgrade to 0: place results will be given
-     * {@link interview.guide.modules.resume.listener.AnalyzeStreamConsumer} Remember the task as
-     * COMPLETED, Stream (Retry){@code retryMessage}(and restore movement control)
-     * （{@code ResumeAnalysisRecoveryScheduler}The blogger says that the government is not going to be able to help the people,
-     * The user saw a false 0-point report.
-     *
-     * @param resumeText Text of curriculum vitae
-     * @return Results of analysis
+     * Scores extracted resume text. A {@link BusinessException} lets the worker retry invalid
+     * or failed model responses before recording a failed task.
      */
     public ResumeAnalysisResponse analyzeResume(String resumeText) {
         log.info("Starting analysis of curriculum vitae, text length: {} Character", resumeText.length());

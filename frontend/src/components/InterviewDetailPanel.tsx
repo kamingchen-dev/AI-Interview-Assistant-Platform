@@ -1,7 +1,7 @@
 import {useMemo, useState} from 'react';
 import {AnimatePresence, motion} from 'framer-motion';
 import {getScoreColor} from '../utils/score';
-import type {InterviewDetail} from '../api/history';
+import type {AnswerItem, InterviewDetail} from '../api/history';
 
 interface InterviewDetailPanelProps {
   interview: InterviewDetail;
@@ -55,7 +55,7 @@ export default function InterviewDetailPanel({ interview }: InterviewDetailPanel
         strokeDashoffset={strokeDashoffset}
       />
 
-      {/* Showing the advantage. */}
+      {/* Strengths */}
       {interview.strengths && interview.strengths.length > 0 && (
         <StrengthsSection strengths={interview.strengths} />
       )}
@@ -65,7 +65,7 @@ export default function InterviewDetailPanel({ interview }: InterviewDetailPanel
         <ImprovementsSection improvements={interview.improvements} />
       )}
 
-      {/* Details of the question-and-answer record */}
+      {/* Questions and answers */}
         <QuestionsSection
         answers={interview.answers || []}
         expandedQuestions={expandedQuestions}
@@ -153,7 +153,7 @@ function StrengthsSection({ strengths }: { strengths: string[] }) {
           <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
           <polyline points="22,4 12,14.01 9,11.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
         </svg>
-        Showing the advantage.
+        Strengths
       </h4>
       <ul className="space-y-3">
         {strengths.map((s: string, i: number) => (
@@ -202,7 +202,7 @@ function QuestionsSection({
   expandedQuestions,
   toggleQuestion
 }: {
-  answers: any[];
+  answers: AnswerItem[];
   expandedQuestions: Set<number>;
   toggleQuestion: (index: number) => void;
 }) {
@@ -212,7 +212,7 @@ function QuestionsSection({
         <svg className="w-5 h-5 text-primary-500" viewBox="0 0 24 24" fill="none">
           <path d="M21 15C21 15.5304 20.7893 16.0391 20.4142 16.4142C20.0391 16.7893 19.5304 17 19 17H7L3 21V5C3 4.46957 3.21071 3.96086 3.58579 3.58579C3.96086 3.21071 4.46957 3 5 3H19C19.5304 3 20.0391 3.21071 20.4142 3.58579C20.7893 3.96086 21 4.46957 21 5V15Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
         </svg>
-        Details of the question-and-answer record
+        Questions and answers
       </h4>
 
       <div className="space-y-4">
@@ -237,7 +237,7 @@ function QuestionCard({
   isExpanded,
   onToggle
 }: {
-  answer: any;
+  answer: AnswerItem;
   index: number;
   isExpanded: boolean;
   onToggle: () => void;
@@ -294,13 +294,13 @@ function QuestionCard({
             className="overflow-hidden"
           >
             <div className="px-5 pb-5 space-y-4">
-              {/* Your answer. */}
+              {/* Your answer */}
               <div className="bg-slate-50 dark:bg-slate-700/50 rounded-xl p-4">
                 <p className="text-sm text-slate-500 dark:text-slate-400 mb-2 flex items-center gap-1">
                   <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none">
                     <path d="M21 15C21 15.5304 20.7893 16.0391 20.4142 16.4142C20.0391 16.7893 19.5304 17 19 17H7L3 21V5C3 4.46957 3.21071 3.96086 3.58579 3.58579C3.96086 3.21071 4.46957 3 5 3H19C19.5304 3 20.0391 3.21071 20.4142 3.58579C20.7893 3.96086 21 4.46957 21 5V15Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
                   </svg>
-                  Your answer.
+                  Your answer
                 </p>
                 <p className={`leading-relaxed ${
                   !answer.userAnswer || answer.userAnswer === 'I don\'t know'
@@ -311,7 +311,7 @@ function QuestionCard({
                 </p>
               </div>
 
-              {/* AI In-depth evaluation */}
+              {/* AI feedback */}
               {answer.feedback && (
                 <div>
                   <p className="text-sm text-slate-600 dark:text-slate-400 mb-2 flex items-center gap-2 font-medium">
@@ -319,13 +319,13 @@ function QuestionCard({
                       <path d="M3 3V21H21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
                       <path d="M18 9L12 15L9 12L3 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
                     </svg>
-                    AI In-depth evaluation
+                    AI feedback
                   </p>
                   <p className="text-slate-700 dark:text-slate-300 leading-relaxed pl-6">{answer.feedback}</p>
                 </div>
               )}
 
-              {/* Reference to the answer */}
+              {/* Reference answer */}
               {answer.referenceAnswer && (
                   <div
                       className="bg-slate-50 dark:bg-slate-700/50 rounded-xl p-4 border border-slate-100 dark:border-slate-600">
@@ -335,7 +335,7 @@ function QuestionCard({
                       <path d="M9 12H15" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
                       <path d="M12 9V15" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
                     </svg>
-                    Reference to the answer
+                    Reference answer
                   </p>
                     <div
                         className="text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">{answer.referenceAnswer}</div>

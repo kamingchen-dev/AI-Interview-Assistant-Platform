@@ -2,22 +2,39 @@ package interview.guide.modules.resume.service;
 
 import interview.guide.common.ai.LlmProviderRegistry;
 import interview.guide.common.ai.StructuredOutputInvoker;
+import interview.guide.common.ai.StructuredOutputProperties;
 import interview.guide.common.exception.BusinessException;
 import interview.guide.common.exception.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -72,5 +89,90 @@ class ResumeGradingServiceTest {
         assertThatThrownBy(() -> service.analyzeResume("简历正文"))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("连接被重置");
+    }
+
+    @Test
+    @DisplayName("分项越界及总分不一致都会重试，合法评分才会返回")
+    void retriesInvalidRubricScores() throws Exception {
+        ChatClient client = mock(ChatClient.class, RETURNS_DEEP_STUBS);
+        when(llmProviderRegistry.getDefaultChatClient()).thenReturn(client);
+        var call = client.prompt().system(anyString()).user(anyString()).call();
+        when(call.content()).thenReturn(gradingResult(90, 18), gradingResult(99, 13), gradingResult(85, 13));
+        var properties = new StructuredOutputProperties();
+        properties.setStructuredMaxAttempts(3);
+        properties.setStructuredSchemaValidationEnabled(false);
+        var invoker = new StructuredOutputInvoker(properties, null);
+        var grading = new ResumeGradingService(
+            llmProviderRegistry, invoker, new ResumeAnalysisProperties(), resourceLoader);
+
+        var result = grading.analyzeResume("Sample resume");
+
+        assertThat(result.overallScore()).isEqualTo(85);
+        assertThat(result.scoreDetail().contentScore()).isEqualTo(13);
+        verify(call, times(3)).content();
+    }
+
+    @Test
+    @DisplayName("默认 Schema 校验下重试越界分数并接受合法结果")
+    void retriesInvalidScoresWithDefaultSchemaValidation() throws Exception {
+      ChatModel model = mock(ChatModel.class);
+      when(model.getOptions()).thenReturn(ChatOptions.builder().build());
+      when(llmProviderRegistry.getDefaultChatClient()).thenReturn(ChatClient.builder(model).build());
+      when(model.call(any(Prompt.class))).thenReturn(
+          chatResponse(gradingResult(90, 18)), chatResponse(gradingResult(85, 13)));
+      var grading = createGradingService(new StructuredOutputProperties());
+
+      var result = grading.analyzeResume("Sample resume");
+
+      assertThat(result.overallScore()).isEqualTo(85);
+      assertThat(result.scoreDetail().contentScore()).isEqualTo(13);
+      verify(model, times(2)).call(any(Prompt.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("malformedScoreReports")
+    @DisplayName("拒绝缺失、空值、非法分数和损坏的评分 JSON")
+    void rejectsMalformedScoreReports(String malformedReport) throws Exception {
+      ChatClient client = mock(ChatClient.class, RETURNS_DEEP_STUBS);
+      when(llmProviderRegistry.getDefaultChatClient()).thenReturn(client);
+      var call = client.prompt().system(anyString()).user(anyString()).call();
+      when(call.content()).thenReturn(malformedReport);
+      var properties = new StructuredOutputProperties();
+      properties.setStructuredSchemaValidationEnabled(false);
+      var grading = createGradingService(properties);
+
+      assertThatThrownBy(() -> grading.analyzeResume("Sample resume"))
+          .isInstanceOfSatisfying(BusinessException.class, error ->
+              assertThat(error.getCode()).isEqualTo(ErrorCode.RESUME_ANALYSIS_FAILED.getCode()));
+      verify(call, times(2)).content();
+    }
+
+    private ResumeGradingService createGradingService(StructuredOutputProperties properties) throws Exception {
+      return new ResumeGradingService(llmProviderRegistry, new StructuredOutputInvoker(properties, null),
+          new ResumeAnalysisProperties(), resourceLoader);
+    }
+
+    private static ChatResponse chatResponse(String content) {
+      return new ChatResponse(List.of(new Generation(new AssistantMessage(content))));
+    }
+
+    private static Stream<String> malformedScoreReports() {
+      return Stream.of(
+          gradingResult(72, 13).replace("\"contentScore\": 13, ", ""),
+          gradingResult(72, 13).replace("\"contentScore\": 13", "\"contentScore\": null"),
+          gradingResult(85, 13).replace("\"contentScore\": 13", "\"contentScore\": 13.5"),
+          gradingResult(85, 13).replace("\"contentScore\": 13", "\"contentScore\": \"13\""),
+          gradingResult(85, 13).replace("\"contentScore\": 13", "\"contentScore\": -1, \"contentScore\": 13"),
+          gradingResult(85, 13) + "{}",
+          gradingResult(71, -1),
+          "{\"overallScore\":");
+    }
+
+    private static String gradingResult(int total, int contentScore) {
+        return """
+            {"overallScore": %d, "scoreDetail": {"contentScore": %d, "structureScore": 12,
+             "skillMatchScore": 17, "expressionScore": 9, "projectScore": 34},
+             "summary": "Sample feedback", "strengths": [], "suggestions": []}
+            """.formatted(total, contentScore);
     }
 }

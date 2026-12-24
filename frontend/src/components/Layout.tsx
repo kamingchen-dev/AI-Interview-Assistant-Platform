@@ -1,8 +1,8 @@
 import {Link, Outlet, useLocation, useNavigate} from 'react-router-dom';
 import {motion} from 'framer-motion';
-import {BookOpen, Calendar, ChevronRight, Database, FileStack, MessageSquare, Moon, Settings, Sparkles, Sun, Users,} from 'lucide-react';
+import {BookOpen, Calendar, ChevronRight, Database, FileStack, Menu, MessageSquare, Moon, Settings, Sparkles, Sun, Users, X} from 'lucide-react';
 import {useTheme} from '../hooks/useTheme';
-import {useState} from 'react';
+import {useRef, useState} from 'react';
 import UnifiedInterviewModal, {UnifiedInterviewConfig} from './UnifiedInterviewModal';
 import {ROUTES} from '../constants/routes';
 import { createUuid } from '../utils/uuid';
@@ -26,6 +26,8 @@ export default function Layout() {
   const currentPath = location.pathname;
   const {theme, toggleTheme} = useTheme();
   const navigate = useNavigate();
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [interviewModalPreset, setInterviewModalPreset] = useState<{
     defaultMode: 'text' | 'voice';
     defaultResumeId?: number;
@@ -133,11 +135,37 @@ export default function Layout() {
   };
 
   return (
-    <div className="flex min-h-screen bg-gradient-to-br from-slate-50 to-indigo-50 dark:from-slate-900 dark:to-slate-800">
+    <div
+      className="flex min-h-dvh flex-col bg-gradient-to-br from-slate-50 to-indigo-50 lg:flex-row dark:from-slate-900 dark:to-slate-800"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && navigationOpen && menuButton.current?.getClientRects().length) {
+          setNavigationOpen(false);
+          menuButton.current.focus();
+        }
+      }}
+    >
+      <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between border-b border-slate-100 bg-white px-4 sm:px-6 lg:hidden dark:border-slate-700 dark:bg-slate-900">
+        <Link to="/history" onClick={() => setNavigationOpen(false)} className="flex items-center gap-2 font-bold text-slate-800 dark:text-white">
+          <Sparkles className="size-5 text-primary-500" aria-hidden="true" />
+          AI Interview
+        </Link>
+        <button
+          ref={menuButton}
+          type="button"
+          aria-expanded={navigationOpen}
+          aria-controls="primary-navigation"
+          onClick={() => setNavigationOpen(open => !open)}
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          {navigationOpen ? <X className="size-4" aria-hidden="true" /> : <Menu className="size-4" aria-hidden="true" />}
+          Menu
+        </button>
+      </header>
+
       {/* Left Sidebar */}
-      <aside className="w-64 bg-white dark:bg-slate-900 border-r border-slate-100 dark:border-slate-700 fixed h-screen left-0 top-0 z-50 flex flex-col">
+      <aside id="primary-navigation" className={`${navigationOpen ? 'flex' : 'hidden'} fixed left-0 top-14 z-30 max-h-[calc(100dvh-3.5rem)] w-full max-w-80 flex-col border-b border-r border-slate-100 bg-white shadow-lg lg:top-0 lg:z-50 lg:flex lg:h-dvh lg:max-h-none lg:w-64 lg:border-b-0 lg:shadow-none dark:border-slate-700 dark:bg-slate-900`}>
         {/* Logo */}
-        <div className="p-6 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
+        <div className="hidden items-center justify-between border-b border-slate-100 p-6 lg:flex dark:border-slate-700">
           <Link to="/history" className="flex items-center gap-3">
             <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-primary-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-primary-500/30">
               <Sparkles className="w-5 h-5" />
@@ -150,8 +178,9 @@ export default function Layout() {
         </div>
 
         {/* Theme Switch button */}
-        <div className="px-4 pb-2">
+        <div className="px-4 py-2 lg:pt-2">
           <button
+            type="button"
             onClick={toggleTheme}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
           >
@@ -170,7 +199,7 @@ export default function Layout() {
         </div>
 
         {/* Navigation Menu */}
-        <nav className="flex-1 p-4 overflow-y-auto">
+        <nav aria-label="Main navigation" className="min-h-0 flex-1 overflow-y-auto p-4">
           <div className="space-y-6">
             {navGroups.map((group) => (
               <div key={group.id}>
@@ -187,6 +216,8 @@ export default function Layout() {
                       <Link
                         key={item.id}
                         to={item.path}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => setNavigationOpen(false)}
                         className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200
                           ${active
                             ? 'bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400'
@@ -222,7 +253,7 @@ export default function Layout() {
         </nav>
 
         {/* Bottom Information */}
-        <div className="p-4 border-t border-slate-100 dark:border-slate-700">
+        <div className="hidden border-t border-slate-100 p-4 lg:block dark:border-slate-700">
           <div className="px-3 py-2 bg-gradient-to-r from-primary-50 to-indigo-50 dark:from-primary-900/30 dark:to-slate-800 rounded-xl">
             <p className="text-xs text-primary-600 dark:text-primary-400 font-medium">AI Interview Assistant v1.0</p>
             <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Powered by AI</p>
@@ -231,7 +262,7 @@ export default function Layout() {
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 ml-64 p-10 min-h-screen overflow-y-auto">
+      <main className="min-w-0 flex-1 p-4 sm:p-6 lg:ml-64 lg:p-10">
         <motion.div
           key={currentPath}
           initial={{ opacity: 0, y: 20 }}

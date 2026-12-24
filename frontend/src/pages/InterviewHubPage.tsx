@@ -20,6 +20,7 @@ import {
 } from '../hooks/useInterviewConfig';
 import {ROUTES} from '../constants/routes';
 import { createUuid } from '../utils/uuid';
+import PageHeading from '../components/PageHeading';
 
 // Uniform interview log entry
 interface RecentInterviewItem {
@@ -134,17 +135,14 @@ export default function InterviewHubPage() {
 
   return (
     <div className="max-w-5xl mx-auto">
-      {/* Page Title */}
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-slate-800 dark:text-white flex items-center gap-3">
-          <Sparkles className="w-7 h-7 text-primary-500" />
-          Mock Interview
-        </h1>
-        <p className="text-slate-500 dark:text-slate-400 mt-1">Choose a mode and a track to start practising.</p>
-      </div>
+      <PageHeading
+        title="Mock Interview"
+        description="Choose a mode and a track to start practising."
+        icon={<Sparkles className="size-6" />}
+      />
 
       {/* Configure Area */}
-      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6 mb-8">
+      <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 dark:border-slate-700 dark:bg-slate-800">
         <div className="space-y-6">
           {/* Interview Mode */}
           <div>
@@ -204,9 +202,9 @@ export default function InterviewHubPage() {
               Interview Track
             </label>
             {config.loadingSkills ? (
-              <div className="flex items-center gap-2 py-4 text-slate-400">
+              <div className="flex items-center gap-2 py-4 text-slate-500 dark:text-slate-400" role="status">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span className="text-sm">Loading...</span>
+                <span className="text-sm">Loading interview tracks…</span>
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
@@ -459,7 +457,7 @@ export default function InterviewHubPage() {
       </div>
 
       {/* Recent Interviews */}
-      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 p-6">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6 dark:border-slate-700 dark:bg-slate-800">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold text-slate-800 dark:text-white">Recent Interviews</h2>
           <Link
@@ -471,8 +469,9 @@ export default function InterviewHubPage() {
         </div>
 
         {loadingRecent ? (
-          <div className="flex items-center justify-center py-10">
-            <Loader2 className="w-6 h-6 text-primary-500 animate-spin" />
+          <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500 dark:text-slate-400" role="status">
+            <Loader2 className="size-5 animate-spin text-primary-500" aria-hidden="true" />
+            Loading recent interviews…
           </div>
         ) : recentInterviews.length === 0 ? (
           <div className="text-center py-10">

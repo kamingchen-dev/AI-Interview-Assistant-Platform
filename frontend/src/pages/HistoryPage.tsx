@@ -7,6 +7,7 @@ import DeleteConfirmDialog from '../components/DeleteConfirmDialog';
 import {formatDateOnly} from '../utils/date';
 import {getScoreProgressColor} from '../utils/score';
 import { ROUTES } from '../constants/routes';
+import PageHeading from '../components/PageHeading';
 
 interface HistoryListProps {
   onSelectResume: (id: number) => void;
@@ -28,7 +29,7 @@ function getAnalyzeStatusText(status?: string): string {
   if (status === 'PROCESSING') return 'Analyzing';
   if (status === 'PENDING') return 'Analysis Queued';
   if (status === 'COMPLETED') return 'Analysis Complete';
-  return 'To be analysed';
+  return 'Not analyzed';
 }
 
 function resumesEqual(a: ResumeListItem[], b: ResumeListItem[]): boolean {
@@ -36,7 +37,8 @@ function resumesEqual(a: ResumeListItem[], b: ResumeListItem[]): boolean {
   for (let i = 0; i < a.length; i++) {
     if (a[i].id !== b[i].id ||
         a[i].analyzeStatus !== b[i].analyzeStatus ||
-        a[i].latestScore !== b[i].latestScore) return false;
+        a[i].latestScore !== b[i].latestScore ||
+        a[i].interviewCount !== b[i].interviewCount) return false;
   }
   return true;
 }
@@ -45,27 +47,32 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
   const navigate = useNavigate();
   const [resumes, setResumes] = useState<ResumeListItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: number; filename: string } | null>(null);
 
-  const loadResumes = useCallback(async (isPolling = false) => {
-    if (!isPolling) setLoading(true);
-    try {
-      const data = await historyApi.getResumes();
+  const loadResumes = useCallback((isPolling = false, signal?: AbortSignal) => historyApi.getResumes()
+    .then(data => {
+      if (signal?.aborted) return;
+      if (!Array.isArray(data)) throw new Error('Invalid resume list');
+      if (!isPolling) setLoadError(false);
       setResumes(prev => {
         if (isPolling && resumesEqual(prev, data)) return prev;
         return data;
       });
-    } catch (err) {
+    }).catch(err => {
+      if (signal?.aborted) return;
       console.error('Failed to load history', err);
-    } finally {
-      if (!isPolling) setLoading(false);
-    }
-  }, []);
+      if (!isPolling) setLoadError(true);
+    }).finally(() => {
+      if (!signal?.aborted && !isPolling) setLoading(false);
+    }), []);
 
   useEffect(() => {
-    loadResumes();
+    const request = new AbortController();
+    void loadResumes(false, request.signal);
+    return () => request.abort();
   }, [loadResumes]);
 
   // Rounding: start 3s when profile is analysed
@@ -104,36 +111,35 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
 
   return (
     <motion.div
-      className="w-full"
+      className="@container mx-auto min-w-0 max-w-7xl"
       initial={{opacity: 0}}
       animate={{opacity: 1}}
     >
-      {/* Head */}
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800 dark:text-white flex items-center gap-3">
-            <FileStack className="w-7 h-7 text-primary-500" />
-            Resume Review
-          </h1>
-          <p className="text-slate-500 dark:text-slate-400 mt-1">Upload resumes and review feedback on your experience and skills.</p>
-        </div>
-        <div className="flex gap-3">
-          <button
-            onClick={() => navigate(ROUTES.resumeUpload)}
-            className="flex items-center gap-2 px-4 py-2 bg-primary-500 text-white rounded-lg hover:bg-primary-600 transition-colors"
-          >
-            <Upload className="w-4 h-4" />
-            Upload Resume
-          </button>
-          <button
-            onClick={() => navigate('/interview-hub')}
-            className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
-          >
-            <Sparkles className="w-4 h-4" />
-            Mock Interview
-          </button>
-        </div>
-      </div>
+      <PageHeading
+        title="Resume Review"
+        description="Upload resumes and review feedback on your experience and skills."
+        icon={<FileStack className="size-6" />}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => navigate(ROUTES.resumeUpload)}
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary-600 px-4 text-sm font-medium text-white transition-colors hover:bg-primary-700"
+            >
+              <Upload className="size-4" aria-hidden="true" />
+              Upload Resume
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/interview-hub')}
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Sparkles className="size-4" aria-hidden="true" />
+              Mock Interview
+            </button>
+          </>
+        }
+      />
 
       {/* Search Bar */}
       <div className="mb-6">
@@ -143,44 +149,62 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
             <line x1="21" y1="21" x2="16.65" y2="16.65" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
           </svg>
           <input
-            type="text"
+            type="search"
+            aria-label="Search resumes"
             placeholder="Search resumes..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="flex-1 outline-none text-slate-700 dark:text-slate-200 placeholder:text-slate-400 bg-transparent"
+            className="min-w-0 flex-1 outline-none text-slate-700 dark:text-slate-200 placeholder:text-slate-400 bg-transparent"
           />
         </div>
       </div>
 
       {/* Loading State */}
       {loading && (
-        <div className="text-center py-20">
+        <div className="text-center py-12" role="status">
           <motion.div
             className="w-10 h-10 border-3 border-slate-200 dark:text-slate-200 border-t-primary-500 rounded-full mx-auto mb-4"
             animate={{rotate: 360}}
             transition={{duration: 1, repeat: Infinity, ease: "linear"}}
           />
-          <p className="text-slate-500 dark:text-slate-400">Loading...</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Loading resumes…</p>
+        </div>
+      )}
+
+      {!loading && loadError && (
+        <div role="alert" className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-800">
+          <p className="font-semibold text-slate-800 dark:text-white">Could not load resumes</p>
+          <button type="button" onClick={() => {
+            setLoading(true);
+            setLoadError(false);
+            void loadResumes();
+          }} className="mt-3 text-sm font-medium text-primary-700 hover:underline dark:text-primary-300">
+            Try again
+          </button>
         </div>
       )}
 
       {/* Empty */}
-      {!loading && filteredResumes.length === 0 && (
+      {!loading && !loadError && filteredResumes.length === 0 && (
         <motion.div
-          className="text-center py-20 bg-white dark:bg-slate-800 rounded-2xl"
+          className="rounded-2xl border border-slate-200 bg-white px-4 py-12 text-center dark:border-slate-700 dark:bg-slate-800"
           initial={{opacity: 0, scale: 0.95}}
           animate={{opacity: 1, scale: 1}}
         >
-          <div className="text-6xl mb-6">📄</div>
-          <h3 className="text-xl font-semibold text-slate-700 dark:text-slate-300 mb-2">No resumes yet</h3>
-          <p className="text-slate-500 dark:text-slate-400">Upload a resume to get your first analysis.</p>
+          <FileStack className="mx-auto mb-3 size-6 text-slate-400" aria-hidden="true" />
+          <h2 className="font-semibold text-slate-800 dark:text-white">
+            {resumes.length ? 'No matching resumes' : 'No resumes yet'}
+          </h2>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            {resumes.length ? 'Try a different file name.' : 'Upload a resume to get your first analysis.'}
+          </p>
         </motion.div>
       )}
 
       {/* Table */}
-      {!loading && filteredResumes.length > 0 && (
+      {!loading && !loadError && filteredResumes.length > 0 && (
         <motion.div
-          className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm overflow-hidden"
+          className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800"
           initial={{opacity: 0, y: 20}}
           animate={{opacity: 1, y: 0}}
           transition={{delay: 0.2}}
@@ -188,12 +212,12 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
           <table className="w-full">
             <thead>
             <tr className="bg-slate-50 dark:bg-slate-700/50 border-b border-slate-100 dark:border-slate-600">
-              <th className="text-left px-6 py-4 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Resumes</th>
-              <th className="text-left px-6 py-4 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Upload Date</th>
-              <th className="text-left px-6 py-4 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Analyse state</th>
-              <th className="text-left px-6 py-4 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">AI Rating</th>
-              <th className="text-left px-6 py-4 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Interview status</th>
-              <th className="w-20"></th>
+              <th scope="col" className="px-3 py-3 text-left text-xs font-semibold text-slate-600 sm:px-4 dark:text-slate-300">Resume</th>
+              <th scope="col" className="hidden px-4 py-3 text-left text-xs font-semibold text-slate-600 @min-[52rem]:table-cell dark:text-slate-300">Upload date</th>
+              <th scope="col" className="hidden px-4 py-3 text-left text-xs font-semibold text-slate-600 @min-[52rem]:table-cell dark:text-slate-300">Analysis</th>
+              <th scope="col" className="hidden px-4 py-3 text-left text-xs font-semibold text-slate-600 @min-[52rem]:table-cell dark:text-slate-300">AI score</th>
+              <th scope="col" className="px-2 py-3 text-left text-xs font-semibold text-slate-600 sm:px-4 dark:text-slate-300">Mock interviews</th>
+              <th scope="col" className="w-12 @min-[52rem]:w-20"><span className="sr-only">Actions</span></th>
             </tr>
             </thead>
             <tbody>
@@ -207,10 +231,10 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
                   onClick={() => onSelectResume(resume.id)}
                   className="border-b border-slate-100 dark:border-slate-700 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer transition-colors group"
                 >
-                  <td className="px-6 py-5">
-                    <div className="flex items-center gap-4">
+                  <td className="px-3 py-3 sm:px-4 @min-[52rem]:py-4">
+                    <div className="flex min-w-0 items-center gap-3">
                       <div
-                        className="w-10 h-10 bg-primary-50 dark:bg-primary-900/30 rounded-xl flex items-center justify-center text-primary-500 dark:text-primary-400">
+                        className="hidden size-10 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-600 sm:flex dark:bg-primary-900/30 dark:text-primary-400">
                         <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none">
                           <path d="M14 2H6C5.46957 2 4.96086 2.21071 4.58579 2.58579C4.21071 2.96086 4 3.46957 4 4V20C4 20.5304 4.21071 21.0391 4.58579 21.4142C4.96086 21.7893 5.46957 22 6 22H18C18.5304 22 19.0391 21.7893 19.4142 21.4142C19.7893 21.0391 20 20.5304 20 20V8L14 2Z"
                                 stroke="currentColor" strokeWidth="2" strokeLinecap="round"
@@ -219,11 +243,32 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
                                     strokeLinecap="round" strokeLinejoin="round"/>
                         </svg>
                       </div>
-                      <span className="font-medium text-slate-800 dark:text-white">{resume.filename}</span>
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onSelectResume(resume.id);
+                          }}
+                          className="text-left text-sm font-medium text-slate-800 [overflow-wrap:anywhere] hover:text-primary-700 focus-visible:underline dark:text-white dark:hover:text-primary-300"
+                        >
+                          {resume.filename}
+                        </button>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 @min-[52rem]:hidden dark:text-slate-400">
+                          <span>{formatDateOnly(resume.uploadedAt)}</span>
+                          <span className="inline-flex items-center gap-1">
+                            <AnalyzeStatusIcon status={resume.analyzeStatus}/>
+                            {getAnalyzeStatusText(resume.analyzeStatus)}
+                          </span>
+                          {resume.analyzeStatus === 'COMPLETED' && typeof resume.latestScore === 'number' && (
+                            <span>{resume.latestScore}/100</span>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </td>
-                  <td className="px-6 py-5 text-slate-500 dark:text-slate-400">{formatDateOnly(resume.uploadedAt)}</td>
-                  <td className="px-6 py-5">
+                  <td className="hidden px-4 py-4 text-sm text-slate-500 @min-[52rem]:table-cell dark:text-slate-400">{formatDateOnly(resume.uploadedAt)}</td>
+                  <td className="hidden px-4 py-4 @min-[52rem]:table-cell">
                     <div className="flex items-center gap-2">
                       <AnalyzeStatusIcon status={resume.analyzeStatus}/>
                       <span className="text-sm text-slate-600 dark:text-slate-300">
@@ -231,8 +276,8 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
                       </span>
                     </div>
                   </td>
-                  <td className="px-6 py-5">
-                    {resume.analyzeStatus === 'COMPLETED' && resume.latestScore !== undefined ? (
+                  <td className="hidden px-4 py-4 @min-[52rem]:table-cell">
+                    {resume.analyzeStatus === 'COMPLETED' && typeof resume.latestScore === 'number' ? (
                       <div className="flex items-center gap-3">
                         <div
                           className="w-20 h-2 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
@@ -254,25 +299,21 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
                       <span className="text-slate-400 dark:text-slate-500">-</span>
                     )}
                   </td>
-                  <td className="px-6 py-5">
+                  <td className="px-2 py-3 sm:px-4 @min-[52rem]:py-4">
                     {resume.interviewCount > 0 ? (
                       <span
-                        className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-900 text-emerald-600 rounded-full text-sm font-medium">
-                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none">
-                          <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2"/>
-                          <polyline points="9,12 11,14 15,10" stroke="currentColor" strokeWidth="2"
-                                    strokeLinecap="round" strokeLinejoin="round"/>
-                        </svg>
-                        Complete
+                        className="inline-block whitespace-nowrap rounded-full bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">
+                        {resume.interviewCount} {resume.interviewCount === 1 ? 'interview' : 'interviews'}
                       </span>
                     ) : (
                       <span
-                        className="inline-flex px-3 py-1 bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 rounded-full text-sm">Scheduled</span>
+                        className="inline-block whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300">Not started</span>
                     )}
                   </td>
-                  <td className="px-4">
+                  <td className="pr-2 @min-[52rem]:pr-4">
                     <div className="flex items-center gap-2">
                       <button
+                        type="button"
                         onClick={(e) => handleDeleteClick(resume.id, resume.filename, e)}
                         disabled={deletingId === resume.id}
                         className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -295,7 +336,7 @@ export default function HistoryList({onSelectResume}: HistoryListProps) {
                         )}
                       </button>
                       <svg
-                        className="w-5 h-5 text-slate-300 dark:text-slate-600 group-hover:text-primary-500 group-hover:translate-x-1 transition-all"
+                        className="hidden size-5 text-slate-300 transition-all group-hover:translate-x-1 group-hover:text-primary-500 @min-[52rem]:block dark:text-slate-600"
                         viewBox="0 0 24 24" fill="none">
                         <polyline points="9,18 15,12 9,6" stroke="currentColor" strokeWidth="2"
                                   strokeLinecap="round" strokeLinejoin="round"/>

@@ -119,9 +119,6 @@ class AnalyzeStreamTest {
       when(resumeRepository.findById(5L))
           .thenReturn(Optional.of(resume("数据库中的简历正文", "resume/5", "a.pdf")));
       when(gradingService.analyzeResume("数据库中的简历正文")).thenReturn(analysis());
-      when(resumeRepository.heartbeatAnalyzeProcessing(
-          org.mockito.ArgumentMatchers.eq(5L),
-          org.mockito.ArgumentMatchers.eq("attempt-1"), any())).thenReturn(1);
 
       consumer.processBusiness(payload());
 
@@ -136,7 +133,6 @@ class AnalyzeStreamTest {
     void shouldPropagateGradingFailureAndNotPersist() {
       when(resumeRepository.findById(5L))
           .thenReturn(Optional.of(resume("数据库中的简历正文", "resume/5", "a.pdf")));
-      // 分析在 LLM 调用处失败，尚未走到心跳，因此不需要 stub 心跳返回
       when(gradingService.analyzeResume("数据库中的简历正文"))
           .thenThrow(new BusinessException(ErrorCode.RESUME_ANALYSIS_FAILED, "简历分析失败"));
 
@@ -162,7 +158,7 @@ class AnalyzeStreamTest {
 
       consumer.processBusiness(payload());
 
-      verify(persistenceService).updateResumeText(5L, "恢复的简历正文");
+      verify(persistenceService).restoreTextIfAnalysisOwned(5L, "attempt-1", "恢复的简历正文");
       verify(persistenceService).saveAnalysisIfOwned(
           org.mockito.ArgumentMatchers.eq(5L), org.mockito.ArgumentMatchers.eq("attempt-1"),
           any(ResumeAnalysisResponse.class));

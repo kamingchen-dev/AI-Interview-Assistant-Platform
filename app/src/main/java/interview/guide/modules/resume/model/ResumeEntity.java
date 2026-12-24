@@ -179,7 +179,7 @@ public class ResumeEntity {
     }
 
     public void incrementAccessCount() {
-        this.accessCount++;
+        this.accessCount = (this.accessCount == null ? 0 : this.accessCount) + 1;
         this.lastAccessedAt = LocalDateTime.now();
     }
 

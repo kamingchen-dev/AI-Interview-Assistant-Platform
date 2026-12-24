@@ -11,7 +11,12 @@ import type { InterviewSchedule } from '../../types/interviewSchedule';
 import { InterviewEvent } from './InterviewEvent';
 
 const localizer = dayjsLocalizer(dayjs);
-const DnDCalendar = withDragAndDrop(Calendar);
+interface ScheduleEvent extends InterviewSchedule {
+  title: string;
+  start: Date;
+  end: Date;
+}
+const DnDCalendar = withDragAndDrop<ScheduleEvent>(Calendar);
 
 interface ScheduleCalendarProps {
   interviews: InterviewSchedule[];
@@ -73,13 +78,10 @@ export const ScheduleCalendar: React.FC<ScheduleCalendarProps> = ({
           minHour = Math.max(0, startHour);
         }
 
-        // Adjust maxHour for late night interviews
-        // If it ends at 23:xx or later (including next day), we need the full range
-        if (endHour > maxHour || (endHour === 0 && eventEnd.isAfter(eventStart, 'day'))) {
-          maxHour = 23;
+        if (endHour === 23 || eventEnd.isAfter(eventStart, 'day')) {
           hasLateEvent = true;
-        } else if (endHour > maxHour) {
-          maxHour = Math.min(23, endHour);
+        } else if (endHour === 22 && eventEnd.minute() > 0) {
+          maxHour = 23;
         }
       }
     });
@@ -122,10 +124,6 @@ export const ScheduleCalendar: React.FC<ScheduleCalendarProps> = ({
       `${dayjs(start).format('HH:mm')} - ${dayjs(end).format('HH:mm')}`,
   };
 
-  const handleSelectEvent = (event: object) => {
-    onSelectEvent(event as InterviewSchedule);
-  };
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -139,8 +137,8 @@ export const ScheduleCalendar: React.FC<ScheduleCalendarProps> = ({
           onView={onViewChange}
           date={date}
           onNavigate={onDateChange}
-          startAccessor={(event: any) => event.start}
-          endAccessor={(event: any) => event.end}
+          startAccessor="start"
+          endAccessor="end"
           min={finalMinTime}
           max={finalMaxTime}
           step={30}
@@ -148,10 +146,10 @@ export const ScheduleCalendar: React.FC<ScheduleCalendarProps> = ({
           style={{ height: 800 }}
           eventPropGetter={eventStyleGetter}
           components={{
-            event: InterviewEvent as any,
+            event: InterviewEvent,
           }}
           formats={formats}
-          onSelectEvent={handleSelectEvent}
+          onSelectEvent={onSelectEvent}
           views={['month', 'week', 'day']}
           toolbar={false}
           messages={{

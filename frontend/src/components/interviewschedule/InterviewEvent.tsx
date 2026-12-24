@@ -1,6 +1,5 @@
 // frontend/src/components/interviewschedule/InterviewEvent.tsx
 
-import React from 'react';
 import { motion } from 'framer-motion';
 import type { InterviewSchedule } from '../../types/interviewSchedule';
 
@@ -8,7 +7,7 @@ interface InterviewEventProps {
   event: InterviewSchedule;
 }
 
-export const InterviewEvent: React.FC<InterviewEventProps> = ({ event }) => {
+export function InterviewEvent({ event }: InterviewEventProps) {
   const statusConfig = {
     PENDING: {
       bg: 'bg-blue-100/90 dark:bg-blue-500/25',
@@ -52,4 +51,4 @@ export const InterviewEvent: React.FC<InterviewEventProps> = ({ event }) => {
       )}
     </motion.div>
   );
-};
+}

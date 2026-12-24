@@ -2,15 +2,17 @@ package interview.guide.modules.resume.service;
 
 import interview.guide.common.exception.BusinessException;
 import interview.guide.common.exception.ErrorCode;
-import interview.guide.infrastructure.file.FileHashService;
+import interview.guide.common.model.AsyncTaskStatus;
 import interview.guide.infrastructure.mapper.ResumeMapper;
 import interview.guide.modules.interview.model.ResumeAnalysisResponse;
+import interview.guide.modules.interview.service.InterviewPersistenceService;
 import interview.guide.modules.resume.model.ResumeAnalysisEntity;
 import interview.guide.modules.resume.model.ResumeEntity;
 import interview.guide.modules.resume.repository.ResumeAnalysisRepository;
 import interview.guide.modules.resume.repository.ResumeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -18,6 +20,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -35,42 +38,25 @@ public class ResumePersistenceService {
     private final ResumeAnalysisRepository analysisRepository;
     private final ObjectMapper objectMapper;
     private final ResumeMapper resumeMapper;
-    private final FileHashService fileHashService;
+    private final InterviewPersistenceService interviewPersistenceService;
 
     /**
-     * Check if curriculum vitae exist (based on the content of the document: ash)
-     *
-     * @param file Upload File
-     * @return If there is a return to an existing CV entity, then return empty
+     * Record a duplicate upload while locking the same row the analysis worker updates.
      */
-    public Optional<ResumeEntity> findExistingResume(MultipartFile file) {
-        try {
-            String fileHash = fileHashService.calculateHash(file);
-            Optional<ResumeEntity> existing = resumeRepository.findByFileHash(fileHash);
-
-            if (existing.isPresent()) {
-                log.info("Repeated CV detected: hash={}", fileHash);
-                ResumeEntity resume = existing.get();
-                resume.incrementAccessCount();
-                resumeRepository.save(resume);
-            }
-
-            return existing;
-        } catch (Exception e) {
-            log.error("Error checking resumes: {}", e.getMessage());
-            return Optional.empty();
-        }
+    @Transactional
+    public Optional<ResumeEntity> recordDuplicateUpload(String fileHash) {
+        Optional<ResumeEntity> existing = resumeRepository.findByFileHashForUpdate(fileHash);
+        existing.ifPresent(ResumeEntity::incrementAccessCount);
+        return existing;
     }
 
     /**
      * Save new curriculum vitae
      */
     @Transactional(rollbackFor = Exception.class)
-    public ResumeEntity saveResume(MultipartFile file, String resumeText,
+    public ResumeEntity saveResume(MultipartFile file, String fileHash, String resumeText,
                                    String storageKey, String storageUrl) {
         try {
-            String fileHash = fileHashService.calculateHash(file);
-
             ResumeEntity resume = new ResumeEntity();
             resume.setFileHash(fileHash);
             resume.setOriginalFilename(file.getOriginalFilename());
@@ -86,21 +72,27 @@ public class ResumePersistenceService {
             log.info("Curricula vitae saved: id={}, hash={}", saved.getId(), fileHash);
 
             return saved;
+        } catch (DataIntegrityViolationException e) {
+            // The upload service can look up a concurrent insert after this transaction rolls back.
+            throw e;
         } catch (Exception e) {
             log.error("Failed to save curriculum vitae: {}", e.getMessage(), e);
-            throw new BusinessException(ErrorCode.RESUME_UPLOAD_FAILED, "Failed to save curriculum vitae");
+            throw new BusinessException(ErrorCode.RESUME_UPLOAD_FAILED, "Failed to save resume.", e);
         }
     }
 
-    /**
-     * Reload the body of the resume (independent short matter for use by Streat consumer from RustFS restoration)
-     */
-    @Transactional(rollbackFor = Exception.class)
-    public void updateResumeText(Long resumeId, String resumeText) {
-        ResumeEntity resume = resumeRepository.findById(resumeId)
-            .orElseThrow(() -> new BusinessException(ErrorCode.RESUME_NOT_FOUND, "There's no resume."));
-        resume.setResumeText(resumeText);
-        resumeRepository.save(resume);
+    @Transactional
+    public void restoreTextIfAnalysisOwned(Long resumeId, String attemptId, String resumeText) {
+        if (resumeRepository.restoreTextIfAnalysisOwned(resumeId, attemptId, resumeText) != 1) {
+            throw new BusinessException(ErrorCode.RESUME_ANALYSIS_FAILED, "The analysis attempt is no longer active.");
+        }
+    }
+
+    @Transactional
+    public void resetAnalysisForRetry(Long resumeId) {
+        if (resumeRepository.resetAnalysisForRetry(resumeId, LocalDateTime.now()) != 1) {
+            throw new BusinessException(ErrorCode.RESUME_NOT_FOUND);
+        }
     }
 
     /**
@@ -133,20 +125,21 @@ public class ResumePersistenceService {
         }
     }
 
-    /**
-     * Lock the CV row and verify the current execution generations to save analysis to prevent older consumers from being stored after time-consuming recovery.
-     */
+    /** Commit a report and its completed status together while the attempt still owns the row. */
     @Transactional(rollbackFor = Exception.class)
     public ResumeAnalysisEntity saveAnalysisIfOwned(Long resumeId, String attemptId,
                                                      ResumeAnalysisResponse analysis) {
         ResumeEntity resume = resumeRepository.findByIdForUpdate(resumeId)
-            .orElseThrow(() -> new BusinessException(ErrorCode.RESUME_NOT_FOUND, "There's no resume."));
-        if (resume.getAnalyzeStatus() != interview.guide.common.model.AsyncTaskStatus.PROCESSING
+            .orElseThrow(() -> new BusinessException(ErrorCode.RESUME_NOT_FOUND));
+        if (resume.getAnalyzeStatus() != AsyncTaskStatus.PROCESSING
             || !Objects.equals(resume.getAnalyzeAttemptId(), attemptId)) {
-            throw new BusinessException(ErrorCode.RESUME_ANALYSIS_FAILED, "The power to analyse mission performance has lapsed");
+            throw new BusinessException(ErrorCode.RESUME_ANALYSIS_FAILED,
+                "The analysis attempt is no longer active.");
         }
-        resume.setAnalyzeUpdatedAt(java.time.LocalDateTime.now());
-        resumeRepository.save(resume);
+        resume.setAnalyzeStatus(AsyncTaskStatus.COMPLETED);
+        resume.setAnalyzeError(null);
+        resume.setAnalyzeAttemptId(null);
+        resume.setAnalyzeUpdatedAt(LocalDateTime.now());
         return saveAnalysisInternal(resume, analysis);
     }
 
@@ -216,28 +209,19 @@ public class ResumePersistenceService {
         return resumeRepository.findById(id);
     }
 
-    /**
-     * Delete curriculum vitae and all associated data
-     * Includes: curriculum vitae analysis records, interview session (with automatic deletion of interview answers)
-     */
+    /** Delete the resume and dependent records together, returning the key for post-commit cleanup. */
     @Transactional(rollbackFor = Exception.class)
-    public void deleteResume(Long id) {
-        Optional<ResumeEntity> resumeOpt = resumeRepository.findById(id);
-        if (resumeOpt.isEmpty()) {
-            throw new BusinessException(ErrorCode.RESUME_NOT_FOUND);
-        }
+    public String deleteResume(Long id) {
+        ResumeEntity resume = resumeRepository.findByIdForUpdate(id)
+            .orElseThrow(() -> new BusinessException(ErrorCode.RESUME_NOT_FOUND));
 
-        ResumeEntity resume = resumeOpt.get();
-
-        // 1. Delete all resume analysis records
+        interviewPersistenceService.deleteSessionsByResumeId(id);
         List<ResumeAnalysisEntity> analyses = analysisRepository.findByResumeIdOrderByAnalyzedAtDesc(id);
         if (!analyses.isEmpty()) {
             analysisRepository.deleteAll(analyses);
-            log.info("Deleted {} Record of analysis of résumés", analyses.size());
         }
 
-        // 2. Delete CV entity (interview session will be deleted on service level)
         resumeRepository.delete(resume);
-        log.info("Curricula vitae deleted: id={}, filename={}", id, resume.getOriginalFilename());
+        return resume.getStorageKey();
     }
 }

@@ -1,11 +1,16 @@
 import { useState, lazy, Suspense } from 'react';
-import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import type { SyntaxHighlighterProps } from 'react-syntax-highlighter';
 import { Check, Copy } from 'lucide-react';
 
-// Lazy load SyntaxHighlighter
-const SyntaxHighlighter = lazy(() =>
-  import('react-syntax-highlighter/dist/esm/prism').then(module => ({ default: module.default }))
-);
+const SyntaxHighlighter = lazy(async () => {
+  const [{ default: Prism }, { oneDark }] = await Promise.all([
+    import('react-syntax-highlighter/dist/esm/prism'),
+    import('react-syntax-highlighter/dist/esm/styles/prism'),
+  ]);
+  return {
+    default: (props: SyntaxHighlighterProps) => <Prism {...props} style={oneDark} />,
+  };
+});
 
 interface CodeBlockProps {
   language?: string;
@@ -36,6 +41,7 @@ export default function CodeBlock({ language, children }: CodeBlockProps) {
           {language || 'code'}
         </span>
         <button
+          type="button"
           onClick={handleCopy}
           className="flex items-center gap-1.5 px-2 py-1 text-xs text-slate-400 hover:text-white hover:bg-slate-600 rounded transition-colors"
           title="Copy Code"
@@ -43,7 +49,7 @@ export default function CodeBlock({ language, children }: CodeBlockProps) {
           {copied ? (
             <>
               <Check className="w-3.5 h-3.5 text-green-400" />
-              <span className="text-green-400">Copyed</span>
+              <span className="text-green-400">Copied</span>
             </>
           ) : (
             <>
@@ -61,7 +67,6 @@ export default function CodeBlock({ language, children }: CodeBlockProps) {
         }>
           <SyntaxHighlighter
             language={language || 'text'}
-            style={oneDark}
             customStyle={{
               margin: 0,
               borderTopLeftRadius: 0,
