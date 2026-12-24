@@ -172,7 +172,7 @@ public class ResumeUploadService {
             "fileKey", resume.getStorageKey() == null ? "" : resume.getStorageKey(),
             "fileUrl", resume.getStorageUrl() == null ? "" : resume.getStorageUrl(),
             "resumeId", resume.getId()));
-        result.put("enqueueAccepted", true);
+        result.put("enqueueAccepted", false);
         result.put("message", "Duplicate file detected. Returned the existing resume.");
         result.put("duplicate", true);
         persistenceService.getLatestAnalysisAsDTO(resume.getId())

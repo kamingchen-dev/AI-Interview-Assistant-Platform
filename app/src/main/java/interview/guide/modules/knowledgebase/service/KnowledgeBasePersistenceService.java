@@ -52,7 +52,7 @@ public class KnowledgeBasePersistenceService {
                 "fileKey", kb.getStorageKey() != null ? kb.getStorageKey() : "",
                 "fileUrl", kb.getStorageUrl() != null ? kb.getStorageUrl() : ""
             ),
-            "enqueueAccepted", true,
+            "enqueueAccepted", false,
             "message", "Duplicate files detected and returned to the existing knowledge base",
             "duplicate", true
         );

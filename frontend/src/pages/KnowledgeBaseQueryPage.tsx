@@ -65,11 +65,12 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
+  const [openingSession, setOpeningSession] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
 
   // refs
   const virtuosoRef = useRef<VirtuosoHandle>(null);
-  const rafRef = useRef<number>();
+  const conversationRequest = useRef<AbortController | null>(null);
 
   const [, startTransition] = useTransition();
 
@@ -102,7 +103,10 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
     const request = new AbortController();
     void loadKnowledgeBases('time', request.signal);
     void loadSessions(request.signal);
-    return () => request.abort();
+    return () => {
+      request.abort();
+      conversationRequest.current?.abort();
+    };
   }, [loadKnowledgeBases, loadSessions]);
 
   const handleSearch = async () => {
@@ -175,10 +179,14 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
     if (next.has(kbId)) next.delete(kbId);
     else next.add(kbId);
     setSelectedKbIds(next);
-    if (currentSessionId) handleNewSession();
+    if (currentSessionId || conversationRequest.current) handleNewSession();
   };
 
   const handleNewSession = () => {
+    conversationRequest.current?.abort();
+    conversationRequest.current = null;
+    setLoading(false);
+    setOpeningSession(false);
     setCurrentSessionId(null);
     setCurrentSessionTitle('');
     setMessages([]);
@@ -187,10 +195,16 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   };
 
   const handleLoadSession = async (sessionId: number) => {
+    conversationRequest.current?.abort();
+    const request = new AbortController();
+    conversationRequest.current = request;
+    setLoading(false);
+    setOpeningSession(true);
     setChatError(null);
     if (compactPanel === 'conversations') closeCompactPanel();
     try {
-      const detail = await ragChatApi.getSessionDetail(sessionId);
+      const detail = await ragChatApi.getSessionDetail(sessionId, request.signal);
+      if (request.signal.aborted) return;
       setCurrentSessionId(detail.id);
       setCurrentSessionTitle(detail.title);
       setSelectedKbIds(new Set(detail.knowledgeBases.map(kb => kb.id)));
@@ -201,8 +215,14 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
         timestamp: new Date(m.createdAt),
       })));
     } catch (err) {
+      if (request.signal.aborted) return;
       console.error('Loading session failed', err);
       setChatError('Could not open this conversation. Select it again to retry.');
+    } finally {
+      if (conversationRequest.current === request) {
+        conversationRequest.current = null;
+        setOpeningSession(false);
+      }
     }
   };
 
@@ -265,87 +285,80 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
   };
 
   const handleSubmitQuestion = async () => {
-    if (!question.trim() || selectedKbIds.size === 0 || loading) return;
+    if (!question.trim() || selectedKbIds.size === 0 || conversationRequest.current) return;
 
+    const request = new AbortController();
+    conversationRequest.current = request;
     const userQuestion = question.trim();
     setChatError(null);
     setQuestion('');
     setLoading(true);
 
     let sessionId = currentSessionId;
-    if (!sessionId) {
-      try {
-        const session = await ragChatApi.createSession(Array.from(selectedKbIds));
-        sessionId = session.id;
-        setCurrentSessionId(sessionId);
-        setCurrentSessionTitle(session.title);
-      } catch (err) {
-        console.error('Failed to create session', err);
-        setChatError('Could not start the conversation. Try again.');
-        setQuestion(userQuestion);
-        setLoading(false);
-        return;
-      }
-    }
-
-    const userMessage: Message = {
-      type: 'user',
-      content: userQuestion,
-      timestamp: new Date(),
-    };
-    setMessages(prev => [...prev, userMessage]);
-
-    const assistantMessage: Message = {
-      type: 'assistant',
-      content: '',
-      timestamp: new Date(),
-    };
-    setMessages(prev => [...prev, assistantMessage]);
-
     let fullContent = '';
+    let frame: number | undefined;
     const updateAssistantMessage = (content: string) => {
       setMessages(prev => {
-        const newMessages = [...prev];
-        const lastIndex = newMessages.length - 1;
-        if (lastIndex >= 0 && newMessages[lastIndex].type === 'assistant') {
-          newMessages[lastIndex] = {
-            ...newMessages[lastIndex],
-            content: content,
-          };
-        }
-        return newMessages;
+        const last = prev[prev.length - 1];
+        if (request.signal.aborted || last?.type !== 'assistant') return prev;
+        return [...prev.slice(0, -1), { ...last, content }];
       });
     };
 
     try {
+      if (!sessionId) {
+        const session = await ragChatApi.createSession(Array.from(selectedKbIds), undefined, request.signal);
+        if (request.signal.aborted) return;
+        sessionId = session.id;
+        setCurrentSessionId(sessionId);
+        setCurrentSessionTitle(session.title);
+      }
+      const timestamp = new Date();
+      setMessages(prev => request.signal.aborted ? prev : [
+        ...prev,
+        { type: 'user', content: userQuestion, timestamp },
+        { type: 'assistant', content: '', timestamp },
+      ]);
       await ragChatApi.sendMessageStream(
         sessionId,
         userQuestion,
         (chunk: string) => {
+          if (request.signal.aborted) return;
           fullContent += chunk;
-          if (rafRef.current) {
-            cancelAnimationFrame(rafRef.current);
-          }
-          rafRef.current = requestAnimationFrame(() => {
-            startTransition(() => {
-              updateAssistantMessage(fullContent);
-            });
+          if (frame !== undefined) cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(() => {
+            frame = undefined;
+            startTransition(() => updateAssistantMessage(fullContent));
           });
         },
         () => {
-          setLoading(false);
-          loadSessions();
+          if (request.signal.aborted) return;
+          updateAssistantMessage(fullContent);
+          void loadSessions();
         },
         (error: Error) => {
-          console.error('_Other Organiser:', error);
+          if (request.signal.aborted) return;
+          console.error('Could not stream the answer:', error);
           updateAssistantMessage(fullContent || error.message || 'Answer failed. Try again.');
-          setLoading(false);
-        }
+        },
+        request.signal
       );
     } catch (err) {
-      console.error('Failed to launch current query:', err);
-      updateAssistantMessage(err instanceof Error ? err.message : 'Answer failed. Try again.');
-      setLoading(false);
+      if (request.signal.aborted) return;
+      if (sessionId) {
+        console.error('Could not stream the answer:', err);
+        updateAssistantMessage(fullContent || 'Answer failed. Try again.');
+        return;
+      }
+      console.error('Failed to start the conversation:', err);
+      setChatError('Could not start the conversation. Try again.');
+      setQuestion(userQuestion);
+    } finally {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (conversationRequest.current === request) {
+        conversationRequest.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -534,6 +547,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
 
         <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
             {chatError && <p role="alert" className="mx-4 mt-3 shrink-0 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-300">{chatError}</p>}
+            {openingSession && <p role="status" className="px-4 py-2 text-sm text-slate-500 dark:text-slate-300">Opening conversation…</p>}
             {selectedKbIds.size > 0 && (
                 <div className="shrink-0 border-b border-slate-200 p-4 dark:border-slate-700">
                   <h2 className="break-words text-base font-semibold text-slate-800 dark:text-white">
@@ -552,7 +566,7 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                 </div>
             )}
 
-            <div className="relative min-h-0 flex-1" aria-label="Messages" role="region">
+            <div className="relative min-h-0 flex-1" aria-label="Messages" role="region" aria-busy={openingSession}>
               {messages.length === 0 ? (
                 <div className="absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
                   <MessageSquare className="mb-3 size-6 text-primary-500" aria-hidden="true" />
@@ -632,11 +646,11 @@ export default function KnowledgeBaseQueryPage({ onBack, onUpload }: KnowledgeBa
                 }}
                 placeholder={selectedKbIds.size ? 'Ask a question…' : 'Select a document to ask a question'}
                 className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
-                disabled={selectedKbIds.size === 0 || loading}
+                disabled={selectedKbIds.size === 0 || loading || openingSession}
               />
               <button
                 type="submit"
-                disabled={!question.trim() || selectedKbIds.size === 0 || loading}
+                disabled={!question.trim() || selectedKbIds.size === 0 || loading || openingSession}
                 className="min-h-10 shrink-0 rounded-xl bg-primary-600 px-4 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Send

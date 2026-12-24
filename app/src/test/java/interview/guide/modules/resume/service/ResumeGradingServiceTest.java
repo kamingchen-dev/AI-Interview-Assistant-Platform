@@ -131,7 +131,7 @@ class ResumeGradingServiceTest {
 
     @ParameterizedTest
     @MethodSource("malformedScoreReports")
-    @DisplayName("拒绝缺失、空值、非法分数和损坏的评分 JSON")
+    @DisplayName("拒绝非法分数、无效建议和损坏的评分 JSON")
     void rejectsMalformedScoreReports(String malformedReport) throws Exception {
       ChatClient client = mock(ChatClient.class, RETURNS_DEEP_STUBS);
       when(llmProviderRegistry.getDefaultChatClient()).thenReturn(client);
@@ -157,6 +157,11 @@ class ResumeGradingServiceTest {
     }
 
     private static Stream<String> malformedScoreReports() {
+      String suggestion = """
+          {"category": "Skills", "priority": "High", "issue": "Needs evidence",
+           "recommendation": "Mention a test"}
+          """;
+      String valid = gradingResult(85, 13);
       return Stream.of(
           gradingResult(72, 13).replace("\"contentScore\": 13, ", ""),
           gradingResult(72, 13).replace("\"contentScore\": 13", "\"contentScore\": null"),
@@ -165,7 +170,12 @@ class ResumeGradingServiceTest {
           gradingResult(85, 13).replace("\"contentScore\": 13", "\"contentScore\": -1, \"contentScore\": 13"),
           gradingResult(85, 13) + "{}",
           gradingResult(71, -1),
-          "{\"overallScore\":");
+          "{\"overallScore\":",
+          valid.replace("\"suggestions\": []", "\"suggestions\": [null]"),
+          valid.replace("\"suggestions\": []", "\"suggestions\": {}"),
+          valid.replace("\"suggestions\": []", "\"suggestions\": [" + suggestion.replace("\"High\"", "\"Urgent\"") + "]"),
+          valid.replace("\"suggestions\": []", "\"suggestions\": [" + suggestion.replace("\"Skills\"", "7") + "]"),
+          valid.replace("\"suggestions\": []", "\"suggestions\": [" + suggestion.replace("\"Mention a test\"", "\" \"") + "]"));
     }
 
     private static String gradingResult(int total, int contentScore) {

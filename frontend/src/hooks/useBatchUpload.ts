@@ -190,14 +190,15 @@ export function useBatchUpload(adapter: BatchUploadAdapter, policy: FileUploadPo
   }, [adapter, pausePolling, resumePolling, updateItem, updateItems]);
 
   useEffect(() => {
+    const retryTimers = retryTimersRef.current;
     mountedRef.current = true;
     getQueue();
     return () => {
       mountedRef.current = false;
       queueRef.current?.dispose();
       queueRef.current = null;
-      retryTimersRef.current.forEach(timer => clearTimeout(timer));
-      retryTimersRef.current.clear();
+      retryTimers.forEach(timer => clearTimeout(timer));
+      retryTimers.clear();
     };
   }, [getQueue]);
 

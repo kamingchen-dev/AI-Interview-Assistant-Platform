@@ -107,7 +107,7 @@ pnpm --dir frontend exec playwright install chromium
 VITE_API_BASE_URL='' pnpm --dir frontend run test:e2e
 ```
 
-The final Java 21 backend check passed 983 tests and skipped 35 disabled cases. Docker-backed Redis, PostgreSQL, and RustFS tests and Tika integration tests ran in that total. The frontend passed TypeScript, the Vite production build, 34 Node unit tests, and 32 Chromium Playwright tests. The browser regressions exercise Knowledge Chat at 390, 630, 768, 1024, and 1440 CSS pixels. The default suites use test doubles for model calls. Live AI evaluation is opt-in.
+The Java 21 backend check passed 995 tests and skipped 35 disabled cases. The suite includes Docker-backed Redis, PostgreSQL, and RustFS tests and Tika integration tests. The frontend passed TypeScript, the Vite production build, 34 Node unit tests, and 35 Chromium Playwright tests. The browser regressions cover Knowledge Chat at 390, 630, 768, 1024, and 1440 CSS pixels, including switching conversations during a request. They also check that the schedule controls fit and late appointments appear at 390 and 1024 CSS pixels. The default suites use test doubles for model calls. Live AI evaluation is opt-in.
 
 A focused resume regression starts PostgreSQL, Redis, and RustFS 1.1.0 with Testcontainers. It uses temporary storage, dynamically assigned ports, and a local Spring AI model stub. Start Docker and run from the repository root.
 

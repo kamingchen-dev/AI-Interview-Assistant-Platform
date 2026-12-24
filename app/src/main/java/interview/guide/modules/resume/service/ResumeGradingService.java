@@ -19,19 +19,24 @@ import org.springframework.stereotype.Service;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.cfg.CoercionAction;
+import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.type.LogicalType;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Generates and validates structured resume feedback with Spring AI. */
 @Service
 public class ResumeGradingService {
 
     private static final Logger log = LoggerFactory.getLogger(ResumeGradingService.class);
+    private static final Set<String> SUGGESTION_PRIORITIES = Set.of("High", "Medium", "Low");
 
     private final LlmProviderRegistry llmProviderRegistry;
     private final PromptTemplate systemPromptTemplate;
@@ -85,7 +90,16 @@ public class ResumeGradingService {
         String priority,
         String issue,
         String recommendation
-    ) {}
+    ) {
+        SuggestionDTO {
+            if (category.isBlank() || issue.isBlank() || recommendation.isBlank()) {
+                throw new IllegalArgumentException("Suggestion fields must contain text.");
+            }
+            if (!SUGGESTION_PRIORITIES.contains(priority)) {
+                throw new IllegalArgumentException("Suggestion priority must be High, Medium, or Low.");
+            }
+        }
+    }
 
     public ResumeGradingService(
             LlmProviderRegistry llmProviderRegistry,
@@ -111,6 +125,10 @@ public class ResumeGradingService {
                 DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+            .withCoercionConfig(LogicalType.Textual, coercion -> coercion
+                .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+                .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
             .build();
         this.outputConverter = new BeanOutputConverter<>(ResumeAnalysisResponseDTO.class, gradingMapper);
     }

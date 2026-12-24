@@ -9,6 +9,7 @@ import interview.guide.infrastructure.file.FileStorageService;
 import interview.guide.infrastructure.redis.RedisService;
 import interview.guide.modules.interview.model.ResumeAnalysisResponse;
 import interview.guide.modules.interview.model.ResumeAnalysisResponse.ScoreDetail;
+import interview.guide.modules.resume.listener.ResumeAnalysisRecoveryScheduler;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -28,6 +29,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -161,6 +164,9 @@ class ResumeUploadServiceIntegrationTest {
   private ResumeUploadService uploadService;
 
   @Autowired
+  private ResumeAnalysisRecoveryScheduler recoveryScheduler;
+
+  @Autowired
   private ResumeDeleteService deleteService;
 
   @Autowired
@@ -225,9 +231,11 @@ class ResumeUploadServiceIntegrationTest {
     }
 
     assertThat(responses).filteredOn(receipt -> !receipt.duplicate()).hasSize(1);
-    assertThat(responses).filteredOn(UploadReceipt::duplicate).hasSize(REQUESTS - 1);
+    assertThat(responses).filteredOn(UploadReceipt::duplicate)
+        .hasSize(REQUESTS - 1).extracting(UploadReceipt::enqueueAccepted).containsOnly(false);
     UploadReceipt winner = responses.stream().filter(receipt -> !receipt.duplicate())
         .findFirst().orElseThrow();
+    assertThat(winner.enqueueAccepted()).isTrue();
     assertThat(responses).extracting(UploadReceipt::resumeId).containsOnly(winner.resumeId());
     assertThat(responses).extracting(UploadReceipt::fileKey).containsOnly(winner.fileKey());
 
@@ -311,10 +319,42 @@ class ResumeUploadServiceIntegrationTest {
     assertThat(jdbc.queryForMap("SELECT resume_text, access_count FROM resumes WHERE id = ?", resumeId))
         .containsEntry("resume_text", originalText).containsEntry("access_count", 1);
     assertThat(reports(resumeId)).isEqualTo(originalReports);
+    assertThat(persistence.getLatestAnalysisAsDTO(resumeId)).hasValueSatisfying(report -> {
+      assertThat(report.overallScore()).isEqualTo(85);
+      assertThat(report.originalText()).isEqualTo(originalText);
+    });
     assertThat(redis.streamLen(AsyncTaskStreamConstants.RESUME_ANALYZE_STREAM_KEY))
         .isEqualTo(initialMessages + 1 + AsyncTaskStreamConstants.MAX_RETRY_COUNT);
     verify(model, times(1 + 2 * (1 + AsyncTaskStreamConstants.MAX_RETRY_COUNT)))
         .call(any(Prompt.class));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"PENDING", "PROCESSING"})
+  @DisplayName("过期的待处理或处理中任务可恢复，旧尝试不得写回")
+  void recoversStaleAnalysis(String state) throws Exception {
+    String filename = "recovery-" + UUID.randomUUID() + ".txt";
+    long resumeId = jdbc.queryForObject("""
+        INSERT INTO resumes (file_hash, original_filename, uploaded_at, resume_text, analyze_status,
+            analyze_attempt_id, analyze_updated_at)
+        VALUES (?, ?, now(), ?, ?, ?, now() - INTERVAL '1 hour') RETURNING id
+        """, Long.class, sha256(filename.getBytes(StandardCharsets.UTF_8)), filename,
+        "Fictional Java resume", state, "PROCESSING".equals(state) ? "obsolete-attempt" : null);
+    long initialMessages = redis.streamLen(AsyncTaskStreamConstants.RESUME_ANALYZE_STREAM_KEY);
+
+    recoveryScheduler.recoverStuckTasks();
+
+    awaitStatus(resumeId, "COMPLETED");
+    assertThat(redis.streamLen(AsyncTaskStreamConstants.RESUME_ANALYZE_STREAM_KEY))
+        .isEqualTo(initialMessages + 1);
+    assertThat(jdbc.queryForObject("SELECT analyze_recovery_count FROM resumes WHERE id = ?",
+        Integer.class, resumeId)).isOne();
+    assertThat(reports(resumeId)).extracting(report -> report.get("overall_score")).containsExactly(85);
+    var obsolete = new ResumeAnalysisResponse(85, new ScoreDetail(13, 12, 17, 9, 34),
+        "Old report", List.of(), List.of(), "Outdated text");
+    assertThatThrownBy(() -> persistence.saveAnalysisIfOwned(resumeId, "obsolete-attempt", obsolete))
+        .isInstanceOf(BusinessException.class);
+    assertThat(reports(resumeId)).hasSize(1);
   }
 
   @Test
@@ -392,8 +432,10 @@ class ResumeUploadServiceIntegrationTest {
     var data = successful(http.post().uri("/api/resumes/upload")
         .contentType(MediaType.MULTIPART_FORM_DATA).body(multipart.build())
         .retrieve().body(JsonNode.class));
+    assertThat(data.path("enqueueAccepted").isBoolean()).isTrue();
     return new UploadReceipt(data.path("storage").path("resumeId").longValue(),
-        data.path("storage").path("fileKey").asString(), data.path("duplicate").booleanValue());
+        data.path("storage").path("fileKey").asString(), data.path("duplicate").booleanValue(),
+        data.path("enqueueAccepted").booleanValue());
   }
 
   private static JsonNode successful(JsonNode response) {
@@ -426,5 +468,5 @@ class ResumeUploadServiceIntegrationTest {
     return new ChatResponse(List.of(new Generation(new AssistantMessage(json))));
   }
 
-  private record UploadReceipt(long resumeId, String fileKey, boolean duplicate) {}
+  private record UploadReceipt(long resumeId, String fileKey, boolean duplicate, boolean enqueueAccepted) {}
 }

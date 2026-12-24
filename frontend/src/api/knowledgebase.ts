@@ -47,7 +47,7 @@ export interface UploadKnowledgeBaseResponse {
     fileKey: string;
     fileUrl: string;
   };
-  /** Whether the task was successfully delivered to an anecdotal queue; file saved at the time of false but in the state of FAILED, can be retryed */
+  /** Whether Redis acknowledged a new job for this upload. Always false for a duplicate. */
   enqueueAccepted: boolean;
   message: string;
   duplicate: boolean;

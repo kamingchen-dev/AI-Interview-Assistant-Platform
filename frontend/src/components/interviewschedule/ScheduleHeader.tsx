@@ -60,10 +60,10 @@ export const ScheduleHeader: React.FC<ScheduleHeaderProps> = ({
       initial={{ opacity: 0, y: -20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
-      className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl rounded-2xl border border-slate-200/50 dark:border-slate-700/50 p-6 mb-6 shadow-xl shadow-slate-200/50 dark:shadow-slate-900/50"
+      className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl rounded-2xl border border-slate-200/50 dark:border-slate-700/50 p-4 sm:p-6 mb-6 shadow-xl shadow-slate-200/50 dark:shadow-slate-900/50"
     >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <motion.h2
             key={getTitle()}
             initial={{ opacity: 0, x: -10 }}
@@ -105,20 +105,21 @@ export const ScheduleHeader: React.FC<ScheduleHeaderProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="flex bg-slate-100/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-xl p-1.5 gap-1">
-            {[
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap bg-slate-100/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-xl p-1.5 gap-1">
+            {([
               { key: 'day', icon: Calendar, label: 'Day View' },
               { key: 'week', icon: Calendar, label: 'Week View' },
               { key: 'month', icon: LayoutGrid, label: 'Month View' },
               { key: 'list', icon: List, label: 'List' },
-            ].map(({ key, icon: Icon, label }) => (
+            ] as const).map(({ key, icon: Icon, label }) => (
               <motion.button
                 key={key}
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
-                onClick={() => onViewChange(key as any)}
-                className={`px-4 py-2 rounded-lg flex items-center gap-2 font-medium text-sm transition-all ${
+                aria-pressed={view === key}
+                onClick={() => onViewChange(key)}
+                className={`px-3 sm:px-4 py-2 rounded-lg flex items-center gap-2 whitespace-nowrap font-medium text-sm transition-all ${
                   view === key
                     ? 'bg-white/95 dark:bg-slate-700/80 backdrop-blur-sm shadow-md text-primary-700 dark:text-primary-200 border border-slate-200/50 dark:border-slate-600/50'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/50 dark:hover:bg-slate-700/50'

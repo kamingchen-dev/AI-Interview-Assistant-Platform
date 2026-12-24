@@ -24,7 +24,7 @@ export interface UploadResponse {
     analyzeStatus: string;
   };
   storage: StorageInfo;
-  /** Whether the task is successfully delivered to the anecdote; résumés saved at false but in the state of FAILED, can be retryed */
+  /** Whether Redis acknowledged a new job for this upload. Always false for a duplicate. */
   enqueueAccepted: boolean;
   duplicate: boolean;
   message: string;

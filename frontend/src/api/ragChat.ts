@@ -53,11 +53,11 @@ export const ragChatApi = {
   /**
    * Create a new session
    */
-  async createSession(knowledgeBaseIds: number[], title?: string): Promise<RagChatSession> {
+  async createSession(knowledgeBaseIds: number[], title?: string, signal?: AbortSignal): Promise<RagChatSession> {
     return request.post<RagChatSession>('/api/rag-chat/sessions', {
       knowledgeBaseIds,
       title,
-    });
+    }, { signal });
   },
 
   /**
@@ -70,8 +70,8 @@ export const ragChatApi = {
   /**
    * Get Session Details
    */
-  async getSessionDetail(sessionId: number): Promise<RagChatSessionDetail> {
-    return request.get<RagChatSessionDetail>(`/api/rag-chat/sessions/${sessionId}`);
+  async getSessionDetail(sessionId: number, signal?: AbortSignal): Promise<RagChatSessionDetail> {
+    return request.get<RagChatSessionDetail>(`/api/rag-chat/sessions/${sessionId}`, { signal });
   },
 
   /**
@@ -112,7 +112,8 @@ export const ragChatApi = {
     question: string,
     onMessage: (chunk: string) => void,
     onComplete: () => void,
-    onError: (error: Error) => void
+    onError: (error: Error) => void,
+    signal?: AbortSignal
   ): Promise<void> {
     return streamSse({
       url: `/api/rag-chat/sessions/${sessionId}/messages/stream`,
@@ -120,6 +121,7 @@ export const ragChatApi = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question }),
+        signal,
       },
       onMessage,
       onComplete,

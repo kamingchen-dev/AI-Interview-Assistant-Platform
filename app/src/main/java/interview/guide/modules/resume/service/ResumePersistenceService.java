@@ -153,6 +153,7 @@ public class ResumePersistenceService {
     /**
      * Access to updated evaluation results of curriculum vitae (returned to DTO)
      */
+    @Transactional(readOnly = true)
     public Optional<ResumeAnalysisResponse> getLatestAnalysisAsDTO(Long resumeId) {
         return getLatestAnalysis(resumeId).map(this::entityToDTO);
     }

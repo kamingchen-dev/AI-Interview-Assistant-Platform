@@ -1,6 +1,6 @@
 # Backend architecture
 
-The platform is a Spring Boot monolith organized by domain. Controllers validate input and delegate, services coordinate workflows, and repositories persist state with Spring Data JPA or SQL. Nginx serves the React interface and proxies the API, SSE streams, and voice WebSockets.
+The platform is a Spring Boot monolith organized by domain. Controllers validate input and delegate, services coordinate workflows, and repositories persist state with Spring Data JPA or SQL. Nginx serves the React interface and proxies the API, SSE streams, and voice WebSockets. It resolves the Compose API service through Docker DNS and uses separate connection and response timeouts.
 
 The `resume` module owns uploaded resumes and their analysis history. The `knowledgebase` module owns document indexing, RAG chat, and document-based questions. The `interview`, `voiceinterview`, and `interviewschedule` modules own their sessions or appointments. The shared `common` and `infrastructure` packages provide AI clients, Redis Streams, S3, Tika, and PDF export.
 
@@ -13,6 +13,8 @@ The `resume` module owns uploaded resumes and their analysis history. The `knowl
 5. [ResumeDeleteService](app/src/main/java/interview/guide/modules/resume/service/ResumeDeleteService.java) removes the original object only after the database transaction deletes the resume, reports, and associated mock interview records. A failed database transaction leaves the original available.
 
 Validation, deduplication, extraction, storage, the database insert, and enqueueing are on the upload request path. AI grading runs afterward. Upload latency depends on the file and infrastructure.
+
+In both upload APIs, `enqueueAccepted` reports whether the current request received a Redis enqueue acknowledgement. A duplicate returns `duplicate: true`, `enqueueAccepted: false`, and the existing record's current processing status. A new upload without an enqueue acknowledgement remains saved and can be retried.
 
 The [upload unit tests](app/src/test/java/interview/guide/modules/resume/service/ResumeUploadServiceTest.java) isolate the service's error handling and call order. The [Docker integration tests](app/src/test/java/interview/guide/modules/resume/service/ResumeUploadServiceIntegrationTest.java) run real HTTP requests, database transactions, Redis deliveries, and S3 calls. A test-only barrier holds all four requests after storage and before insertion. The test checks the database row, analysis history, access count, stream message count, and final S3 content.
 
@@ -43,8 +45,8 @@ Retrieval is scoped to the selected knowledge bases. When no passages match, the
 - The [producer](app/src/main/java/interview/guide/common/async/AbstractStreamProducer.java) publishes an ID and retry count after the database write. PostgreSQL records the task state independently of the Redis message. A producer that detects enqueue failure can mark the pending job failed, and a user can retry it.
 - The [consumer](app/src/main/java/interview/guide/common/async/AbstractStreamConsumer.java) uses consumer groups and acknowledges successful, invalid, or obsolete deliveries. [RedisService](app/src/main/java/interview/guide/infrastructure/redis/RedisService.java) scans pending entries with auto-claim before reading new messages. The default pending idle threshold is five minutes. The base consumer allows up to three retry deliveries for a failed attempt.
 - Resume and indexing jobs claim a pending row with a conditional update and write an attempt ID. Heartbeats and terminal updates check that ID. Pending or processing records can be recovered by database schedulers after configured thresholds. Question generation has its own task state and recovery policy. [Resume recovery](app/src/main/java/interview/guide/modules/resume/listener/ResumeAnalysisRecoveryScheduler.java) · [Indexing recovery](app/src/main/java/interview/guide/modules/knowledgebase/listener/VectorizeRecoveryScheduler.java) · [Question generation recovery](app/src/main/java/interview/guide/modules/knowledgebase/listener/QuestionGenerationRecoveryScheduler.java)
-- The database, S3, and Redis have separate commit boundaries. An uncertain database commit, failed S3 cleanup, or process interruption after upload can leave an object for manual reconciliation.
-- The resume report and terminal status share a PostgreSQL transaction. Redis delivery and model calls can repeat after interruptions. Attempt ownership prevents obsolete workers from writing a report.
+- The database, S3, and Redis have separate commit boundaries. An uncertain database commit, failed S3 cleanup, or process interruption after upload can leave an object for manual reconciliation. Cleanup failures are logged with the object key.
+- The resume report and terminal status share a PostgreSQL transaction. Attempt ownership prevents an obsolete worker from committing a result. Redis deliveries and model calls can repeat after interruptions. The per-message retry count and the database recovery budget cover their respective retry paths.
 
 ## Data and operational boundaries
 

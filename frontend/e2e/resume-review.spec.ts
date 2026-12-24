@@ -57,6 +57,7 @@ test('resume review distinguishes a load failure from an empty search', async ({
 });
 
 test('the last saved resume report stays available during and after a failed retry', async ({ page }) => {
+  await page.clock.install();
   let analyzeStatus = 'PROCESSING';
   await page.route('**/api/resumes/1/detail', route => route.fulfill({
     json: {
@@ -86,6 +87,7 @@ test('the last saved resume report stays available during and after a failed ret
   await expect(page.getByRole('button', { name: 'Reanalyze' })).toBeDisabled();
 
   analyzeStatus = 'FAILED';
+  await page.clock.fastForward(5_000);
   await expect(page.getByRole('alert')).toContainText('Model response was invalid.');
   await expect(page.getByText('Previous report with a valid zero score.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export Analysis Report' })).toBeEnabled();

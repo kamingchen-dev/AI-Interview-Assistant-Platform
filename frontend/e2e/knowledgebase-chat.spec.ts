@@ -56,6 +56,80 @@ test('knowledge chat loads the code highlighter when a saved reply contains a co
   await expect(messages.locator('code.language-bash')).toContainText(command);
 });
 
+const secondSession = { ...session, id: 22, title: 'PostgreSQL notes', messageCount: 1 };
+const secondReply = 'The second conversation keeps its own saved answer.';
+
+async function addSecondConversation(page: Page) {
+  await page.route('**/api/rag-chat/sessions', route => ok(route, [session, secondSession]));
+  await page.route(`**/api/rag-chat/sessions/${secondSession.id}`, route => ok(route, {
+    ...secondSession,
+    knowledgeBases: [indexedDocument],
+    messages: [{ id: 3, type: 'assistant', content: secondReply, createdAt: timestamp }],
+  }));
+}
+
+test('opening another conversation cancels the earlier detail request', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loadFixtures(page);
+  await addSecondConversation(page);
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const oldPath = `/api/rag-chat/sessions/${session.id}`;
+  await page.route(`**${oldPath}`, async route => {
+    requested.resolve();
+    await release.promise;
+    await ok(route, { ...session, knowledgeBases: [], messages: [] }).catch(() => {});
+  });
+
+  try {
+    await page.goto('/knowledgebase/chat');
+    const aborted = page.waitForEvent('requestfailed', request => request.url().endsWith(oldPath));
+    await page.getByRole('button', { name: /^Redis recovery/ }).click();
+    await requested.promise;
+    await expect(page.getByRole('status')).toHaveText('Opening conversation…');
+    await expect(page.getByRole('textbox', { name: 'Ask a question' })).toBeDisabled();
+    await page.getByRole('button', { name: /^PostgreSQL notes/ }).click();
+    await aborted;
+    await expect(page.getByText(secondReply, { exact: true })).toBeVisible();
+    await expect(page.getByRole('status')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Ask a question' })).toBeEnabled();
+  } finally {
+    release.resolve();
+  }
+});
+
+test('switching conversation cancels its old stream and leaves the new answer intact', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loadFixtures(page);
+  await addSecondConversation(page);
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const streamPath = `/api/rag-chat/sessions/${session.id}/messages/stream`;
+  await page.route(`**${streamPath}`, async route => {
+    requested.resolve();
+    await release.promise;
+    await route.fulfill({ contentType: 'text/event-stream', body: 'data: obsolete answer\n\n' }).catch(() => {});
+  });
+
+  try {
+    await page.goto('/knowledgebase/chat');
+    await page.getByRole('button', { name: /^Redis recovery/ }).click();
+    const composer = page.getByRole('textbox', { name: 'Ask a question' });
+    await expect(composer).toBeEnabled();
+    const aborted = page.waitForEvent('requestfailed', request => request.url().endsWith(streamPath));
+    await composer.fill('Is this answer only for the first conversation?');
+    await composer.press('Enter');
+    await requested.promise;
+    await page.getByRole('button', { name: /^PostgreSQL notes/ }).click();
+    await aborted;
+    await expect(page.getByText(secondReply, { exact: true })).toBeVisible();
+    await expect(page.getByText('obsolete answer')).toHaveCount(0);
+    await expect(composer).toBeEnabled();
+  } finally {
+    release.resolve();
+  }
+});
+
 for (const width of [390, 630, 768, 1024, 1440]) {
   test(`knowledge chat keeps messages and composer usable at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });

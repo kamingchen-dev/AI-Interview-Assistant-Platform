@@ -18,6 +18,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -63,17 +66,20 @@ class ResumeUploadServiceTest {
     when(fileHashService.calculateHash(file)).thenReturn(HASH);
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(AsyncTaskStatus.class)
   @DisplayName("已有相同文件时保留分析状态，跳过解析、存储和重复投递")
-  void reusesAnExistingResume() {
+  void reusesAnExistingResume(AsyncTaskStatus status) {
     prepareUpload();
-    when(persistenceService.recordDuplicateUpload(HASH)).thenReturn(Optional.of(existingResume()));
+    var resume = existingResume();
+    resume.setAnalyzeStatus(status);
+    when(persistenceService.recordDuplicateUpload(HASH)).thenReturn(Optional.of(resume));
 
     var result = service.uploadAndAnalyze(file);
 
-    assertThat(result).containsEntry("duplicate", true);
+    assertThat(result).containsEntry("duplicate", true).containsEntry("enqueueAccepted", false);
     assertThat(result.get("resume")).isEqualTo(Map.of(
-        "id", 11L, "filename", "original.txt", "analyzeStatus", "PROCESSING"));
+        "id", 11L, "filename", "original.txt", "analyzeStatus", status.name()));
     verify(parseService, never()).parseResume(file);
     verifyNoInteractions(storageService, producer);
   }
@@ -109,7 +115,7 @@ class ResumeUploadServiceTest {
 
     var result = service.uploadAndAnalyze(file);
 
-    assertThat(result).containsEntry("duplicate", true);
+    assertThat(result).containsEntry("duplicate", true).containsEntry("enqueueAccepted", false);
     assertThat(result.get("storage")).isEqualTo(Map.of(
         "fileKey", "resumes/original.txt", "fileUrl", "http://storage/resumes/original.txt",
         "resumeId", 11L));
@@ -146,6 +152,29 @@ class ResumeUploadServiceTest {
     assertThatThrownBy(() -> service.uploadAndAnalyze(file)).isSameAs(failure);
     verify(storageService, never()).deleteResume(NEW_KEY);
     verifyNoInteractions(producer);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = { true, false })
+  @DisplayName("新上传在保存后投递，返回真实投递结果并始终保留文件")
+  void reportsTheEnqueueOutcomeForANewResume(boolean accepted) {
+    prepareUpload();
+    prepareStoredUpload();
+    when(persistenceService.recordDuplicateUpload(HASH)).thenReturn(Optional.empty());
+    var saved = existingResume();
+    saved.setAnalyzeStatus(AsyncTaskStatus.PENDING);
+    when(persistenceService.saveResume(file, HASH, TEXT, NEW_KEY, NEW_URL)).thenReturn(saved);
+    when(producer.sendAnalyzeTask(saved.getId())).thenReturn(accepted);
+
+    var result = service.uploadAndAnalyze(file);
+
+    assertThat(result).containsEntry("duplicate", false).containsEntry("enqueueAccepted", accepted);
+    assertThat((Map<?, ?>) result.get("resume")).isEqualTo(Map.of(
+        "id", 11L, "filename", "original.txt", "analyzeStatus", accepted ? "PENDING" : "FAILED"));
+    var calls = inOrder(persistenceService, producer);
+    calls.verify(persistenceService).saveResume(file, HASH, TEXT, NEW_KEY, NEW_URL);
+    calls.verify(producer).sendAnalyzeTask(saved.getId());
+    verify(storageService, never()).deleteResume(NEW_KEY);
   }
 
   @Test
