@@ -4,7 +4,7 @@ This distribution contains code from [Snailclimb/interview-guide](https://github
 
 The English localization and portfolio packaging were modified on 2026-12-21. The distribution is available under the [GNU Affero General Public License, version 3](LICENSE), without warranty.
 
-Resume processing, regression tests, frontend behavior, and portfolio documentation were further modified on 2026-12-23 and 2026-12-24.
+Resume processing, regression tests, frontend behavior, and portfolio documentation were further modified from 2026-12-23 through 2026-12-25.
 
 The corresponding source for this distribution is available in the [project repository](https://github.com/kamingchen-dev/AI-Interview-Assistant-Platform).
 

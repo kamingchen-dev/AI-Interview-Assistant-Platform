@@ -557,7 +557,7 @@ export default function InterviewHistoryPage({
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" className="dark:stroke-slate-700" />
                 <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12 }} />
                 <YAxis domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12 }} />
-                <Tooltip formatter={(value) => [`${value} min`, 'Score']} />
+                <Tooltip formatter={(value) => [`${value}/100`, 'Score']} />
                 <Line
                   type="monotone"
                   dataKey="score"

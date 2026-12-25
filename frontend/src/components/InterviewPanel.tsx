@@ -127,7 +127,7 @@ export default function InterviewPanel({
                     borderRadius: '12px',
                     boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
                   }}
-                  formatter={(value) => [`${value} min`, 'Score']}
+                  formatter={(value) => [`${value}/100`, 'Score']}
                 />
                 <Line
                     type="monotone"
