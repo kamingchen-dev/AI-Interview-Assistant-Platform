@@ -1,7 +1,7 @@
-# 本地开发依赖服务
-# 用法：docker compose -f docker-compose.dev.yml up -d
-# 停止：docker compose -f docker-compose.dev.yml down
-# 清除数据：docker compose -f docker-compose.dev.yml down -v
+# Local development infrastructure services
+# Start: docker compose -f docker-compose.dev.yml up -d
+# Stop: docker compose -f docker-compose.dev.yml down
+# Reset data: docker compose -f docker-compose.dev.yml down -v
 
 services:
   postgres:
@@ -50,14 +50,14 @@ services:
     volumes:
       - rustfs_data:/data
     healthcheck:
-      # 确认存储和 IAM 就绪后再标记为健康
+      # Mark healthy once storage and IAM endpoints are ready
       test: ["CMD", "/usr/bin/curl", "--fail", "--silent", "http://localhost:9000/health/ready"]
       interval: 5s
       timeout: 3s
       retries: 5
 
-# 首次启动后，浏览器访问 http://localhost:9001
-# 使用 ${RUSTFS_ACCESS_KEY} / ${RUSTFS_SECRET_KEY} 登录，手动创建名为 interview-guide 的 bucket
+# After first startup, open http://localhost:9001 in a browser
+# Sign in with ${RUSTFS_ACCESS_KEY} / ${RUSTFS_SECRET_KEY} and create the bucket named interview-guide if auto-create is disabled
 
 volumes:
   postgres_data:

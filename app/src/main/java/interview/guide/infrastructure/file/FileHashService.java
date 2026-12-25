@@ -12,8 +12,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
 /**
- * Document Hashi Services
- * Unifiedly provide the Hashi computing function for file weighting
+ * Document Hash Service
+ * Computes SHA-256 content hashes for file deduplication.
  */
 @Slf4j
 @Service
@@ -23,10 +23,10 @@ public class FileHashService {
     private static final int BUFFER_SIZE = 8192;
 
     /**
-     * Calculates the SHA-256 Hashi value of the file
+     * Calculates the SHA-256 hash of an uploaded file.
      *
-     * @param file MultipartFile File
-     * @return Hexadecimal Hash string
+     * @param file uploaded MultipartFile
+     * @return hexadecimal SHA-256 hash string
      */
     public String calculateHash(MultipartFile file) {
         try {
@@ -38,10 +38,10 @@ public class FileHashService {
     }
 
     /**
-     * The HA-256 Hashi value for calculating the byte array
+     * Calculates the SHA-256 hash of a byte array.
      *
-     * @param data Bytes
-     * @return Hexadecimal Hash string
+     * @param data raw file bytes
+     * @return hexadecimal SHA-256 hash string
      */
     public String calculateHash(byte[] data) {
         try {
@@ -49,16 +49,16 @@ public class FileHashService {
             byte[] hashBytes = digest.digest(data);
             return bytesToHex(hashBytes);
         } catch (NoSuchAlgorithmException e) {
-            log.error("The Hashi algorithm does not support: {}", HASH_ALGORITHM, e);
+            log.error("Unsupported hash algorithm: {}", HASH_ALGORITHM, e);
             throw new BusinessException(ErrorCode.INTERNAL_ERROR, "Calculating file Hash failed");
         }
     }
 
     /**
-     * Sha-256 Hashi value for current-based files (for large files)
+     * Calculates the SHA-256 hash from an input stream (suitable for large files).
      *
-     * @param inputStream Input Flow
-     * @return Hexadecimal Hash string
+     * @param inputStream file input stream
+     * @return hexadecimal SHA-256 hash string
      */
     public String calculateHash(InputStream inputStream) {
         try {

@@ -1,37 +1,37 @@
 displayName: "ByteDance Backend"
 display:
-  icon: "Word"
+  icon: "B"
   gradient: from-blue-500 to-cyan-500
   iconBg: bg-blue-100 dark:bg-blue-900/30
   iconColor: text-blue-600 dark:text-blue-400
 categories:
   - key: ARRAY_LINKEDLIST
-    label: "Array/chain table"
+    label: "Arrays & Linked Lists"
     priority: CORE
     ref: algorithm-data-structures.md
     shared: true
   - key: HASH_HEAP_QUEUE
-    label: "Hashi/Stock/Stock/Team"
+    label: "Hash Tables / Heaps / Stacks / Queues"
     priority: CORE
     ref: algorithm-data-structures.md
     shared: true
   - key: TREE_GRAPH
-    label: "Tree/Figure"
+    label: "Trees & Graphs"
     priority: CORE
     ref: algorithm-data-structures.md
     shared: true
   - key: DP
-    label: "Dynamic planning"
+    label: "Dynamic Programming"
     priority: CORE
     ref: algorithm-data-structures.md
     shared: true
   - key: DISTRIBUTED
-    label: "Distribute scenes"
+    label: "Distributed Systems"
     priority: NORMAL
     ref: distributed.md
     shared: true
   - key: SYSTEM_DESIGN_SCENARIO
-    label: "System design/scenario"
+    label: "System Design & Scenarios"
     priority: NORMAL
     ref: system-design-scenarios.md
     shared: true

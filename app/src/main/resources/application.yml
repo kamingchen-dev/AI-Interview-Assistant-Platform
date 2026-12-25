@@ -32,7 +32,7 @@ spring:
     name: ai-interview-platform
 
   # Enable virtual threads (Java 21+)
-  # Significant increase in the co-location capacity of I/O-intensive scenarios, especially for AI calls and SSE long connections
+  # Improves concurrency for I/O-intensive workloads such as LLM API calls and long-lived SSE streams
   threads:
     virtual:
       enabled: true
@@ -41,7 +41,7 @@ spring:
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:interview_guide}
     username: ${POSTGRES_USER:postgres}
-    # Default with docker-compose.dev.yml (no change is required when local reliance on containers + BootRun only)
+    # Matches docker-compose.dev.yml defaults for local container development
     password: ${POSTGRES_PASSWORD:123456}
     driver-class-name: org.postgresql.Driver
 
@@ -62,11 +62,11 @@ spring:
   servlet:
     multipart:
       enabled: true
-      max-file-size: 50MB  # Support for uploading of knowledge base (CV is limited to operational level)
+      max-file-size: 50MB  # Max upload size for knowledge base files (resumes enforce a stricter limit at the service layer)
       max-request-size: 51MB
 
 
-  # Redisson Configuration (using Spring.redis.redisson, reference to official documents)
+  # Redisson configuration (spring.redis.redisson)
   redis:
     redisson:
       config: |
@@ -78,19 +78,19 @@ spring:
           subscriptionConnectionMinimumIdleSize: 1
           subscriptionConnectionPoolSize: 50
 
-  # Spring AI configuration (chat + embedding unifiedly driven by app.ai.providers, without autoconfigration)
+  # Spring AI configuration (chat and embedding providers are managed via app.ai.providers)
   ai:
-    # Disable automatic retesting mechanism to allow abnormal returns immediately
+    # Disable Spring AI automatic retries so business-layer retry logic handles failures explicitly
     retry:
-      max-attempts: 1  # Do not try again. Failure returns immediately.
+      max-attempts: 1  # Fail fast on client/provider errors
       on-client-errors: false
     # PostgreSQL Vector Store Configuration
     vectorstore:
       pgvector:
         index-type: HNSW
         distance-type: COSINE_DISTANCE
-        dimensions: 1024  # Same as the verctor_store
-        initialize-schema: false # Scema is managed uniformly by Flyway
+        dimensions: 1024  # Matches vector_store embedding dimensions
+        initialize-schema: false # Schema is managed uniformly by Flyway
         remove-existing-vector-store-table: false  # Retain existing tables and data
 
 # Application custom configuration
@@ -103,8 +103,8 @@ app:
       api-key-encryption-key: ${APP_AI_CONFIG_ENCRYPTION_KEY:}
       require-encryption-key: ${APP_AI_CONFIG_REQUIRE_ENCRYPTION_KEY:true}
       allow-fallback-encryption-key: ${APP_AI_CONFIG_ALLOW_FALLBACK_ENCRYPTION_KEY:false}
-    # The file file is available for the user profile at the time of running.
-    # The development environment is written by default under the user's home directory to avoid contamination of the source directory or the classpath resource in jar.
+    # Runtime user configuration files for LLM providers.
+    # Stored under the user's home directory by default to avoid modifying source files or packaged JAR resources.
     config-yaml-path: ${APP_AI_CONFIG_YAML_PATH:${user.home}/.interview-guide/llm-providers.yml}
     config-env-path: ${APP_AI_CONFIG_ENV_PATH:${user.home}/.interview-guide/llm-providers.env}
     agent-utils:
@@ -123,8 +123,8 @@ app:
         api-key: ${PROVIDER_LMSTUDIO_API_KEY:lm-studio}
         model: ${PROVIDER_LMSTUDIO_MODEL:qwen/qwen3.5-9b}
         supports-embedding: false
-      # = = = Preset Provider (available after API Key)=====
-      # Moonshot AI/ Kimi (OpenAI-compatible) https://platform.moonshot.cn/
+      # === Preset Providers (enabled once API keys are configured) ===
+      # Moonshot AI / Kimi (OpenAI-compatible) https://platform.moonshot.cn/
       kimi:
         base-url: https://api.moonshot.cn/v1
         api-key: ${PROVIDER_KIMI_API_KEY:}
@@ -139,7 +139,7 @@ app:
         model: ${PROVIDER_DEEPSEEK_MODEL:deepseek-flash}
         alternative-models: [deepseek-v4-pro]
         supports-embedding: false
-      # Ideas AI/ GLM (OpenAI compatible) https://open.bigmodel.cn/
+      # Zhipu AI / GLM (OpenAI-compatible) https://open.bigmodel.cn/
       glm:
         base-url: https://open.bigmodel.cn/api/paas/v4
         api-key: ${PROVIDER_GLM_API_KEY:}
@@ -155,27 +155,27 @@ app:
       message-chat-memory-enabled: ${APP_AI_ADVISORS_MESSAGE_CHAT_MEMORY_ENABLED:false}
       message-chat-memory-max-messages: ${APP_AI_ADVISORS_MESSAGE_CHAT_MEMORY_MAX_MESSAGES:120}
       simple-logger-enabled: ${APP_AI_ADVISORS_SIMPLE_LOGGER_ENABLED:false}
-    # Number of retryes of structured output (for business layers when BeanOutputConverter parses failed)
+    # Max retry attempts for structured output parsing failures (BeanOutputConverter)
     structured-max-attempts: ${APP_AI_STRUCTURED_MAX_ATTEMPTS:2}
-    # Whether to insert the last error in the hint when retrying to help model-directed fix output
+    # Include the previous validation/parsing error in the retry prompt to guide model self-correction
     structured-include-last-error: ${APP_AI_STRUCTURED_INCLUDE_LAST_ERROR:true}
-    # Whether to enable the "Physician retesting " word (reuse the original system version for each retry after closing)
+    # Use a dedicated repair prompt on retries (when disabled, reuses the original prompt)
     structured-retry-use-repair-prompt: ${APP_AI_STRUCTURED_RETRY_USE_REPAIR_PROMPT:true}
-    # Whether to add a strict JSON command to the restore retesting word
+    # Append a strict JSON-only instruction to the repair prompt
     structured-retry-append-strict-json-instruction: ${APP_AI_STRUCTURED_RETRY_APPEND_STRICT_JSON_INSTRUCTION:true}
-    # Maximum length of error message injected into retry hint
+    # Maximum length of the previous error message injected into the retry prompt
     structured-error-message-max-length: ${APP_AI_STRUCTURED_ERROR_MESSAGE_MAX_LENGTH:200}
-    # Whether to turn on the structured output call indicator (invations/attempts/latency)
+    # Emit Micrometer metrics for structured output calls (invocations/attempts/latency)
     structured-metrics-enabled: ${APP_AI_STRUCTURED_METRICS_ENABLED:true}
-    # Whether to enable Spring AI 2.0 entry value assessment retry (stuctured-max-attempts at failure)
+    # Enable Spring AI 2.0 schema validation retries (bounded by structured-max-attempts)
     structured-schema-validation-enabled: ${APP_AI_STRUCTURED_SCHEMA_VALIDATION_ENABLED:true}
     rag:
-      # RAG Business Indicators (app.rag.*) Switches
+      # RAG metrics (app.rag.*) toggle
       metrics-enabled: ${APP_AI_RAG_METRICS_ENABLED:true}
       rewrite:
         enabled: ${APP_AI_RAG_REWRITE_ENABLED:true}
       search:
-        # Double-track recall merge (rew Query with original Query), measuring the benefit by default closing
+        # Dual-path recall merge (rewritten query + original query), disabled by default
         merge-original-query: ${APP_AI_RAG_MERGE_ORIGINAL_QUERY:false}
         short-query-length: ${APP_AI_RAG_SHORT_QUERY_LENGTH:4}
         topk-short: ${APP_AI_RAG_TOPK_SHORT:20}
@@ -183,7 +183,7 @@ app:
         topk-long: ${APP_AI_RAG_TOPK_LONG:8}
         min-score-short: ${APP_AI_RAG_MIN_SCORE_SHORT:0.18}
         min-score-default: ${APP_AI_RAG_MIN_SCORE_DEFAULT:0.28}
-      # Quantified Chunk policy (Spring AI 2.0 primary parameters only, no overlap; adjusted to need to be re-quantified)
+      # Chunking policy (Spring AI 2.0 native TokenTextSplitter parameters without overlap)
       vectorization:
         splitter: ${APP_AI_RAG_VECTORIZATION_SPLITTER:token}
         chunk-size: ${APP_AI_RAG_VECTORIZATION_CHUNK_SIZE:800}
@@ -191,7 +191,7 @@ app:
         min-chunk-length-to-embed: ${APP_AI_RAG_VECTORIZATION_MIN_CHUNK_LENGTH_TO_EMBED:5}
         max-num-chunks: ${APP_AI_RAG_VECTORIZATION_MAX_NUM_CHUNKS:10000}
         keep-separator: ${APP_AI_RAG_VECTORIZATION_KEEP_SEPARATOR:true}
-        # Normal YAML scale with an inverted bar plus n; compatible with old double inverted slash
+        # Standard YAML newline escape (\n); also accepts legacy escaped form
         punctuation-marks: ${APP_AI_RAG_VECTORIZATION_PUNCTUATION_MARKS:.,?,!,\n,。,？,！,；}
         strategy-version: ${APP_AI_RAG_VECTORIZATION_STRATEGY_VERSION:token-v2}
 
@@ -199,7 +199,7 @@ app:
     follow-up-count: ${APP_INTERVIEW_FOLLOW_UP_COUNT:1}
     evaluation:
       batch-size: ${APP_INTERVIEW_EVALUATION_BATCH_SIZE:8}
-      # Double-check with question-and-answer group after batch failure (shared extra budget call)
+      # Split failed evaluation batches into smaller Q&A groups within the extra call budget
       fallback-split-enabled: ${APP_INTERVIEW_EVALUATION_FALLBACK_SPLIT_ENABLED:true}
       fallback-max-extra-calls: ${APP_INTERVIEW_EVALUATION_FALLBACK_MAX_EXTRA_CALLS:6}
       fallback-min-groups: ${APP_INTERVIEW_EVALUATION_FALLBACK_MIN_GROUPS:2}
@@ -211,11 +211,11 @@ app:
       - application/vnd.openxmlformats-officedocument.wordprocessingml.document
       - text/plain
 
-  # Upload of knowledge base processed in synchronised in individual application cases, not replacing request frequency limits
+  # Per-instance concurrency cap for knowledge base uploads (complements external rate limiting)
   knowledge-base-upload:
     max-concurrent: ${APP_KNOWLEDGE_BASE_UPLOAD_MAX_CONCURRENT:4}
 
-  # RustFS (S3 Compatibility) Storage Configuration
+  # RustFS (S3-compatible) object storage configuration
   storage:
     endpoint: ${APP_STORAGE_ENDPOINT:http://localhost:9000}
     access-key: ${APP_STORAGE_ACCESS_KEY:}
@@ -231,7 +231,7 @@ app:
     pool-size: ${APP_DOCUMENT_PARSE_POOL_SIZE:2}
     queue-capacity: ${APP_DOCUMENT_PARSE_QUEUE_CAPACITY:20}
 
-  # Stalling Task Restoration Schedule (P1-07): the threshold for pending must be greater than normal queue time (consumers one-way)
+  # Stalled async task recovery scheduler: pending-threshold must exceed normal queue wait time
   async:
     recovery:
       vectorize:
@@ -260,8 +260,8 @@ app:
     tts-provider: ${APP_VOICE_TTS_PROVIDER:dashscope}
     deepseek-voice: ${APP_VOICE_DEEPSEEK_VOICE:stella}
     deepseek-api-key: ${PROVIDER_DEEPSEEK_API_KEY:}
-    # Context compression: Eabled=false is the only way to close (locally only);
-    # Runs the character hard budget regardless of mode when enabled=true (summary + recent history < = max-history-chars)
+    # Context compression: set enabled=false to disable;
+    # enforces max-history-chars budget (summary + recent history <= max-history-chars) when enabled
     context-compression:
       enabled: ${APP_VOICE_INTERVIEW_CONTEXT_COMPRESSION_ENABLED:true}
       mode: ${APP_VOICE_INTERVIEW_CONTEXT_COMPRESSION_MODE:SUMMARY}
@@ -299,7 +299,7 @@ app:
 
     # TTS configuration
     tts:
-      default-voice: ${APP_VOICE_INTERVIEW_TTS_DEFAULT_VOICE:siyue}  # Sze-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-si-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-s-
+      default-voice: ${APP_VOICE_INTERVIEW_TTS_DEFAULT_VOICE:siyue}
 
     # Qwen3 Realtime ASR Configuration
     qwen:
@@ -313,11 +313,11 @@ app:
         enable-turn-detection: true
         turn-detection-type: server_vad
         turn-detection-threshold: 0.0
-        # How long does silence end; Chinese interview is usually suspended 2-3s, set 2000 to avoid middle-line paragraph
+        # Silence duration (ms) to mark end-of-turn; 2000ms reduces premature splits during natural pauses
         turn-detection-silence-duration-ms: ${APP_VOICE_ASR_SILENCE_MS:2000}
 
       # Qwen TTS Realtime Configuration (WebSocket-based)
-      # Sound List Document:https://help.aliyun.com/zh/model-studio/qwen-tts-realtime
+      # Voice catalog: https://help.aliyun.com/zh/model-studio/qwen-tts-realtime
       tts:
         url: ${APP_VOICE_TTS_URL:}
         model: qwen3-tts-flash-realtime
@@ -330,25 +330,25 @@ app:
         speech-rate: 1.0
         volume: 60
 
-    # How long does the interviewer's response (ms) have to be triggered after a small STT is finalized by the user; the VAD silence threshold is needed to ensure that the user can cancel the partials when he/she continues to speak?
+    # Delay (ms) before triggering interviewer reply after final STT, allowing continuation to cancel pending commit
     user-utterance-debounce-ms: ${APP_VOICE_USER_UTTERANCE_DEBOUNCE_MS:2500}
-    # Trigger the minimum silent length (ms) required before submission, starting with the last STT activity (including partial)
+    # Minimum silence duration (ms) since last STT activity (including partials) before committing utterance
     min-silence-before-commit-ms: ${APP_VOICE_MIN_SILENCE_BEFORE_COMMIT_MS:2500}
-    # Do not submit the contents when they are shorter, wait to continue (number of characters)
+    # Minimum character count before committing immediately; shorter utterances wait for continuation
     min-commit-chars: ${APP_VOICE_MIN_COMMIT_CHARS:20}
-    # Maximum time (ms) awaiting user to continue with the replenishment, mandatory submission after timeout
+    # Maximum wait time (ms) for user continuation before forcing utterance submission
     max-wait-for-continuation-ms: ${APP_VOICE_MAX_WAIT_FOR_CONTINUATION_MS:7000}
-    # Maximum length of response (character) for single-wheel interviewer for voice interview
+    # Maximum character length per interviewer turn in voice interviews
     ai-question-max-chars: ${APP_VOICE_AI_QUESTION_MAX_CHARS:120}
-    # Whether to push voice by text-side synthesis; the first sound after opening does not wait for the full response to be generated
+    # Stream synthesized audio sentence-by-sentence to lower time-to-first-audio
     chunked-audio-enabled: ${APP_VOICE_CHUNKED_AUDIO_ENABLED:true}
-    # Single TTS synthesis timeout to avoid a single sentence being stuck to the full play
+    # Per-sentence TTS synthesis timeout to prevent blocking playback
     tts-timeout-seconds: ${APP_VOICE_TTS_TIMEOUT_SECONDS:8}
-    # TTS WebSocket build timeout; must be smaller than a single synthesis timeout to avoid a permanent waiting after SDK failed to shake hands
+    # TTS WebSocket connect timeout (must be shorter than tts-timeout-seconds)
     tts-connect-timeout-seconds: ${APP_VOICE_TTS_CONNECT_TIMEOUT_SECONDS:5}
-    # Single Sessions and TTS caps, control first voice speed and service connection pressure
+    # Max concurrent TTS requests per session to bound latency and upstream pressure
     max-concurrent-tts-per-session: ${APP_VOICE_MAX_CONCURRENT_TTS_PER_SESSION:3}
-    # Whether to start with the preheat audio cache at application start; default closes to avoid creating cloud TTS calls at startup
+    # Pre-warm opening audio cache at startup (disabled by default to avoid cloud TTS calls on boot)
     opening-audio-warmup-enabled: ${APP_VOICE_OPENING_AUDIO_WARMUP_ENABLED:false}
 
     # Rate limiting

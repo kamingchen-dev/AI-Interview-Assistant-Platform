@@ -6,32 +6,32 @@ display:
   iconColor: text-purple-600 dark:text-purple-400
 categories:
   - key: ARRAY_LINKEDLIST
-    label: "Array/chain table"
+    label: "Arrays & Linked Lists"
     priority: CORE
     ref: algorithm-data-structures.md
     shared: true
   - key: HASH_HEAP_QUEUE
-    label: "Hashi/Stock/Stock/Team"
+    label: "Hash Tables / Heaps / Stacks / Queues"
     priority: CORE
     ref: algorithm-data-structures.md
     shared: true
   - key: TREE_GRAPH
-    label: "Tree/Figure"
+    label: "Trees & Graphs"
     priority: CORE
     ref: algorithm-data-structures.md
     shared: true
   - key: DP
-    label: "Dynamic planning"
+    label: "Dynamic Programming"
     priority: CORE
     ref: algorithm-data-structures.md
     shared: true
   - key: GREEDY_BACKTRACK
-    label: "Greed/Retroactivity"
+    label: "Greedy & Backtracking"
     priority: NORMAL
     ref: algorithm-data-structures.md
     shared: true
   - key: DESIGN
-    label: "Design"
+    label: "Data Structure Design"
     priority: NORMAL
     ref: algorithm-data-structures.md
     shared: true

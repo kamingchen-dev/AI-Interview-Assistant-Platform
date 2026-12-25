@@ -98,7 +98,7 @@ Use a current Docker Desktop release or Docker Engine 28 or later with the `dock
 
    | Purpose | Settings |
    | --- | --- |
-   | Chat and embeddings | `AI_BAILIAN_BASE_URL`, `AI_BAILIAN_API_KEY`, `AI_MODEL`, and `AI_EMBEDDING_MODEL`. Use an OpenAI-compatible `/v1` endpoint and a 1,024-dimensional embedding model. |
+   | Chat and embeddings | `AI_BAILIAN_BASE_URL`, `AI_BAILIAN_API_KEY`, `AI_MODEL`, and `AI_EMBEDDING_MODEL`. Use an OpenAI-compatible `/v1` endpoint and a 1024-dimensional embedding model. |
    | Database and object storage | `POSTGRES_PASSWORD`, `RUSTFS_ACCESS_KEY`, and `RUSTFS_SECRET_KEY`. Compose supplies the internal PostgreSQL and RustFS endpoints. |
    | Installation secrets | Run `openssl rand -hex 32` twice and use a separate value for each of `APP_AI_CONFIG_ENCRYPTION_KEY` and `RUSTFS_RPC_SECRET`. |
 
@@ -173,8 +173,6 @@ RUSTFS_RPC_SECRET=compose-validation-placeholder \
 
 ## Upstream Attribution and License
 
-This English-language portfolio adaptation is based on [Snailclimb/interview-guide at `cda5af3bb18f65d1fe7e694f1fcad89eac80ce73`](https://github.com/Snailclimb/interview-guide/tree/cda5af3bb18f65d1fe7e694f1fcad89eac80ce73). The upstream authors and contributors built the original interface, mock interviews, scheduling, and provider settings. The inherited backend includes Tika parsing, embedded-resource filtering and text cleaning, SHA-256 deduplication, Spring AI Advisors and tool calling, Redis Streams processing, and 1,024-dimensional pgvector/HNSW retrieval with query rewriting and dynamic Top-K. The [engineering improvements](#engineering-improvements-in-this-portfolio-version) describe the work added in this edition.
+This English-language portfolio edition is adapted from [Snailclimb/interview-guide](https://github.com/Snailclimb/interview-guide/tree/cda5af3bb18f65d1fe7e694f1fcad89eac80ce73) under AGPL-3.0. See [Engineering Improvements](#engineering-improvements-in-this-portfolio-version) for the concurrency, transactional persistence, structured LLM output validation, parsing, frontend, and CI/Docker enhancements added in this repository.
 
 [AGPL-3.0 license](LICENSE) · [Source and copyright notices](NOTICE.md) · [Font licenses](app/src/main/resources/fonts/README.md)
-
-Codex assisted with implementation and verification.
