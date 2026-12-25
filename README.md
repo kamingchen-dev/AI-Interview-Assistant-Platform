@@ -124,7 +124,7 @@ Open [localhost:8088](http://localhost:8088). If you set `WEB_PORT` or `API_PORT
 
 ## Testing and CI
 
-The verified Java 21 run passed **996 backend tests**, with **35 disabled cases skipped**. The frontend passed **34 unit tests**, **37 Chromium E2E tests**, TypeScript checking, and the production build. The [Build and test workflow](.github/workflows/backend-ci.yml) runs the Gradle build, validates Compose, installs the frontend from the frozen lockfile, and runs its build and test suites.
+The verified Java 21 run passed **996 backend tests**, with **35 disabled cases skipped**. The frontend passed **37 unit tests**, **39 Chromium E2E tests**, TypeScript checking, and the production build. The [Build and test workflow](.github/workflows/backend-ci.yml) runs the Gradle build, validates Compose, installs the frontend from the frozen lockfile, and runs its build and test suites.
 
 [Testcontainers integration tests](app/src/test/java/interview/guide/modules/resume/service/ResumeUploadServiceIntegrationTest.java) use PostgreSQL, Redis, RustFS, and a local model stub. Browser regressions cover Knowledge Chat at 390, 630, 768, 1024, and 1440 CSS pixels, stale conversation requests, report visibility during failed reanalysis, and evening appointments. A separate Compose run verified resume uploads and PDF export, citation streaming, text interview evaluation, and scheduling against the running app with a local model fixture.
 
