@@ -107,8 +107,8 @@ public class LlmProviderRegistry {
 
     /**
      * Gets the default Provider's Plain ChatClient, which is currently used for knowledge base queries.
-     * with {@link #getDefaultChatClient()} The difference is that the non-registration tool returns, ToolCall, Memory or Logger Advisor, which is the most important tool in the world, are not registered,
-     * The blog is a popular one, and is registered only with the configuration of SafeGuardAdvisor.
+     * Unlike {@link #getDefaultChatClient()}, this client skips tools and the tool-calling,
+     * chat memory and logging advisors. Only the optional SafeGuardAdvisor applies.
      */
     public ChatClient getPlainChatClient() {
         return getPlainChatClient(resolveDefaultChatProviderId());
@@ -123,9 +123,9 @@ public class LlmProviderRegistry {
     }
 
     /**
-     * Get a Plain ChatClit with the designated Provider, currently used for text orientation, resume and knowledge base interviews.
-     * Unregistered tool echoes, only registered to configuration SafeGuardAdvisor, reducing the tool call interference with structured output.
-     * Interview ratings and CV analysis are still in default type ChatCliet; structured output does not automatically switch to Plain.
+     * Returns the plain ChatClient for the specified provider without registering tools.
+     * Requesting structured output does not automatically select the plain client.
+     * Resume grading still uses {@link #getDefaultChatClient()}.
      *
      * @see #getChatClientOrDefault(String)
      * @see #getDefaultChatClient()
@@ -136,8 +136,8 @@ public class LlmProviderRegistry {
     }
 
     /**
-     * ChatClit: SkillsTool + ToolCallAdvisor (fluorescent).
-     * No, Memory Advisor (Voice interview manually manages the history of conversation).
+     * Returns the voice ChatClient for streaming interviews, with SkillsTool and ToolCallingAdvisor when available.
+     * The voice interview service manages conversation history itself.
      */
     public ChatClient getVoiceChatClient(String providerId) {
         String id = resolveProviderId(providerId);

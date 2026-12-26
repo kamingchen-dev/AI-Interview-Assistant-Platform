@@ -22,7 +22,7 @@ import java.util.Optional;
 /**
  * Curricula vitae upload service
  * Business logic for processing curriculum vitae uploads and parsing
- * AI Analysis to aversion, achieved by Redis Stream
+ * Queues asynchronous AI analysis via Redis Streams.
  */
 @Slf4j
 @Service

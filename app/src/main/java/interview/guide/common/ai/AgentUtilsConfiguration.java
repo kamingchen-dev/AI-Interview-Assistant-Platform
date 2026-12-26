@@ -10,7 +10,7 @@ import org.springframework.core.io.ResourceLoader;
 
 /**
  * The spring-ai-agent-utils tool configuration.
- * Currently first access SkillsTool, repeat resources/kills/{skillId}/SKILL.md。
+ * By default, SkillsTool loads skill definitions from {@code resources/skills/<skillId>/SKILL.md}.
  */
 @Configuration
 @Slf4j
