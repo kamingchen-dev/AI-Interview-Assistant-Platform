@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { X, ChevronRight, ChevronLeft, AlertCircle, CheckCircle, Trash2 } from 'lucide-react';
 import type { InterviewFormData, ParseResponse, InterviewType } from '../../types/interviewSchedule';
 import { interviewScheduleApi } from '../../api/interviewSchedule';
+import { EnglishDateTimePicker } from './EnglishDateTimePicker';
 import dayjs from 'dayjs';
 
 interface InterviewFormModalProps {
@@ -112,6 +113,10 @@ export const InterviewFormModal: React.FC<InterviewFormModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.interviewTime) {
+      setSubmitError('Please select an interview time.');
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -349,15 +354,18 @@ export const InterviewFormModal: React.FC<InterviewFormModalProps> = ({
       </div>
 
       <div>
-        <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
+        <label htmlFor="interview-time-picker" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
           Interview time <span className="text-red-500">*</span>
         </label>
-        <input
-          type="datetime-local"
+        <EnglishDateTimePicker
+          id="interview-time-picker"
           value={formData.interviewTime ? dayjs(formData.interviewTime).format('YYYY-MM-DDTHH:mm') : ''}
-          onChange={(e) => handleFormChange('interviewTime', e.target.value)}
-          required
-          className="w-full px-4 py-3 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 dark:focus:ring-primary-400 dark:focus:border-primary-400 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 transition-all"
+          onChange={(val) => {
+            handleFormChange('interviewTime', val);
+            if (submitError === 'Please select an interview time.') {
+              setSubmitError(null);
+            }
+          }}
         />
       </div>
 

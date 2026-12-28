@@ -63,30 +63,29 @@ public class InterviewParseService {
     private static final Pattern ROUND_NUMBER_PATTERN = Pattern.compile("[一二三四五六七八九十]|\\d");
 
     private static final String PARSE_PROMPT = """
-        你是一个专业的面试邀约信息提取助手。请仔细分析以下文本，提取面试相关信息。
+        You are an interview invitation extraction assistant. Carefully analyze the text below (it may be in English or Chinese) and extract interview schedule details.
 
-        **提取规则**：
-        1. companyName（公司名称）：提取面试公司的全称或简称，**必需字段**
-        2. position（岗位名称）：提取面试岗位的名称，**必需字段**
-        3. interviewTime（面试时间）：提取面试开始时间并转换为 ISO 8601 格式，**必需字段**
-           - 格式：YYYY-MM-DDTHH:MM:SS（例如：2026-04-10T14:00:00）
-           - 若只有相对时间（如"明天下午2点"），根据当前日期 %s 推算
-        4. interviewType（面试形式）：ONSITE（现场）/ VIDEO（视频）/ PHONE（电话）
-        5. meetingLink（会议链接）：提取完整的会议链接或会议号+密码
-        6. roundNumber（第几轮面试）：提取数字（1-10），如"二面"提取为2
-        7. notes（其他备注）：包含面试官姓名（如果不重要可忽略）、时长（**默认30分钟**）等。
+        **Extraction Rules**:
+        1. companyName: Company name (full or short name). Required; set to null if not present in the text.
+        2. position: Job title / role. Required; set to null if not present in the text.
+        3. interviewTime: Interview start date and time in ISO 8601 format (`YYYY-MM-DDTHH:MM:SS`, e.g. `2026-04-10T14:00:00`). Required; set to null if not present.
+           - If only a relative date/time is given (e.g. "tomorrow at 2pm"), resolve it using today's date: %s.
+        4. interviewType: One of `ONSITE`, `VIDEO`, or `PHONE` (default `VIDEO` if a meeting link is present or unspecified).
+        5. meetingLink: Full meeting URL or meeting ID/passcode if present, otherwise null.
+        6. roundNumber: Integer interview round (1-10), or 1 if unspecified.
+        7. interviewer: Interviewer name if mentioned, otherwise null.
+        8. notes: Brief English summary of extra notes (duration, preparation tips, etc.).
 
-        **重要提示**：
-        - 面试官是谁不重要，只需在 notes 中提及。
-        - 优先保证 companyName、position、interviewTime 的准确性。
-        - 如果文本中没说时长，默认设置为 30 分钟。
+        **Important**:
+        - Do NOT invent or fabricate companyName, position, or interviewTime when the input text does not contain interview details; return null for missing fields.
+        - Output values in English where applicable.
 
-        **待解析文本**：
+        **Text to parse**:
         %s
 
-        **返回格式**：
-        纯 JSON 格式，不要包含```json标记，示例：
-        {"companyName":"阿里巴巴","position":"Java工程师","interviewTime":"2026-04-10T14:00:00","interviewType":"VIDEO","meetingLink":"https://meeting.feishu.cn/xxx","roundNumber":2,"interviewer":"张三","notes":"技术面"}
+        **Output format**:
+        Return raw JSON only (no markdown code fences), for example:
+        {"companyName":"Example Corp","position":"Backend Engineer","interviewTime":"2026-04-10T14:00:00","interviewType":"VIDEO","meetingLink":"https://zoom.us/j/123456","roundNumber":1,"interviewer":"Alex Lee","notes":"Technical interview, 30 min"}
         """;
 
     /**
@@ -97,31 +96,32 @@ public class InterviewParseService {
      * @return Parse response with extracted interview details
      */
     public ParseResponse parse(String rawText, String source) {
-        log.info("开始解析文本，来源: {}, 文本长度: {}", source, rawText != null ? rawText.length() : 0);
+        log.info("Starting interview text parse, source: {}, length: {}", source, rawText != null ? rawText.length() : 0);
 
         if (rawText == null || rawText.trim().isEmpty()) {
             log.warn("Input text is null or empty");
-            return new ParseResponse(false, null, 0.0, "none", "输入文本为空");
+            return new ParseResponse(false, null, 0.0, "none", "Input text is empty. Please paste an interview invitation or use Manual input.");
         }
 
         // Step 1: Try rule-based parsing
         CreateInterviewRequest result = tryRuleParsing(rawText, source);
         if (isValidResult(result)) {
-            log.info("规则解析成功");
-            return new ParseResponse(true, result, 0.95, "rule", "规则解析成功");
+            log.info("Rule-based interview parse succeeded");
+            return new ParseResponse(true, result, 0.95, "rule", "Parsed successfully using rule matching.");
         }
 
         // Step 2: Rule parsing failed, try AI parsing
-        log.info("规则解析失败，尝试 AI 解析");
+        log.info("Rule-based parse incomplete, attempting AI parse");
         result = parseWithAI(rawText, source); // Use source as provider parameter
         if (isValidResult(result)) {
-            log.info("AI 解析成功");
-            return new ParseResponse(true, result, 0.8, "ai", "AI 解析成功");
+            log.info("AI interview parse succeeded");
+            return new ParseResponse(true, result, 0.8, "ai", "Parsed successfully using AI.");
         }
 
         // Step 3: Both failed
-        log.warn("所有解析方式均失败");
-        return new ParseResponse(false, null, 0.0, "none", "解析失败");
+        String failureReason = buildMissingFieldsLog(result);
+        log.warn("All interview parse methods failed: {}", failureReason);
+        return new ParseResponse(false, null, 0.0, "none", failureReason);
     }
 
     private CreateInterviewRequest tryRuleParsing(String rawText, String source) {
@@ -428,8 +428,26 @@ public class InterviewParseService {
 
     private boolean isValidResult(CreateInterviewRequest result) {
         return result != null
-                && result.getCompanyName() != null
-                && result.getPosition() != null
+                && result.getCompanyName() != null && !result.getCompanyName().isBlank()
+                && result.getPosition() != null && !result.getPosition().isBlank()
                 && result.getInterviewTime() != null;
+    }
+
+    private String buildMissingFieldsLog(CreateInterviewRequest result) {
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        if (result == null || result.getCompanyName() == null || result.getCompanyName().isBlank()) {
+            missing.add("company name");
+        }
+        if (result == null || result.getPosition() == null || result.getPosition().isBlank()) {
+            missing.add("role");
+        }
+        if (result == null || result.getInterviewTime() == null) {
+            missing.add("interview time");
+        }
+        if (missing.isEmpty()) {
+            return "Unable to parse interview details. Please paste a complete interview invitation or use Manual input.";
+        }
+        return "Could not extract required interview details (missing: " + String.join(", ", missing)
+                + "). Please paste an interview invitation with the company, role, and date/time, or use Manual input.";
     }
 }
